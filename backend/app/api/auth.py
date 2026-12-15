@@ -144,7 +144,7 @@ def login(
         value=raw_token,
         httponly=True,
         secure=settings.SESSION_COOKIE_SECURE,
-        samesite="lax",
+        samesite="none" if settings.SESSION_COOKIE_SECURE else "lax",
         max_age=settings.SESSION_EXPIRE_HOURS * 3600,
         path="/",
     )
@@ -183,7 +183,12 @@ def logout(
         ip_address=get_client_ip(request),
     )
     db.commit()
-    response.delete_cookie(key=settings.SESSION_COOKIE_NAME, path="/")
+    response.delete_cookie(
+        key=settings.SESSION_COOKIE_NAME,
+        path="/",
+        secure=settings.SESSION_COOKIE_SECURE,
+        samesite="none" if settings.SESSION_COOKIE_SECURE else "lax",
+    )
     return {"status": "logged_out"}
 
 
