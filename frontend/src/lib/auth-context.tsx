@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { apiFetch, AuthSessionData } from "@/lib/api";
+import { apiFetch, AuthSessionData, setStoredAccessToken } from "@/lib/api";
 
 export interface ToastItem {
   id: string;
@@ -62,6 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     } finally {
+      setStoredAccessToken(null);
       setSession(null);
     }
   }, []);

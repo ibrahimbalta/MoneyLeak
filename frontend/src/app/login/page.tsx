@@ -7,7 +7,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Lock, ShieldCheck, ArrowRight, AlertCircle } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, setStoredAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/primitives";
 
@@ -36,10 +36,13 @@ export default function LoginPage() {
   const onSubmit = async (values: LoginFormValues) => {
     setServerError(null);
     try {
-      await apiFetch("/api/v1/auth/login", {
+      const loginRes = await apiFetch<{ access_token?: string }>("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify(values),
       });
+      if (loginRes?.access_token) {
+        setStoredAccessToken(loginRes.access_token);
+      }
       await refreshSession();
       pushToast({
         title: "Signed in",
