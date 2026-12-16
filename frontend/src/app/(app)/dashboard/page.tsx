@@ -643,6 +643,73 @@ export default function DashboardPage() {
               </CardContent>
             </Card>
           </div>
+          {/* Top 5 Highest-Value Financial Leakage Findings */}
+          {data.top_findings && data.top_findings.length > 0 && (
+            <Card>
+              <CardHeader className="py-3.5 flex flex-row items-center justify-between">
+                <div>
+                  <CardTitle>{t("dash.top_findings_title")}</CardTitle>
+                  <p className="text-xs text-slate-500 mt-0.5">{t("dash.top_findings_sub")}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Link href="/reports">
+                    <Button variant="outline" size="sm">
+                      {locale === "tr" ? "PDF / HTML Rapor" : "PDF / HTML Report"}
+                    </Button>
+                  </Link>
+                  <Link href="/findings">
+                    <Button variant="ghost" size="sm">
+                      {t("dash.view_all")}
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </Link>
+                </div>
+              </CardHeader>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 border-y border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="px-4 py-2 text-left font-semibold">{t("findings.col.id")}</th>
+                      <th className="px-4 py-2 text-left font-semibold">{t("findings.col.summary")}</th>
+                      <th className="px-4 py-2 text-left font-semibold">{t("findings.col.status")}</th>
+                      <th className="px-4 py-2 text-right font-semibold">{t("findings.col.potential")}</th>
+                      <th className="px-4 py-2 text-right font-semibold"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.top_findings.map((f: any) => (
+                      <tr key={f.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 font-mono font-semibold text-[#0B192C]" translate="no">
+                          {f.finding_code}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <div className="font-medium text-slate-900 line-clamp-1">{f.title}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {f.supplier_name || f.supplier_id} • {tFindingType(f.finding_type)}
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <Badge className="bg-amber-50 text-amber-800 border-amber-200">
+                            {tStatus(f.finding_status)}
+                          </Badge>
+                        </td>
+                        <td className="px-4 py-2.5 text-right font-bold tabular-nums text-slate-900" translate="no">
+                          {formatMoney(f.potential_amount, f.currency)}
+                        </td>
+                        <td className="px-4 py-2.5 text-right">
+                          <Link href={`/findings/${f.id}`}>
+                            <Button variant="outline" size="sm">
+                              {t("findings.evidence")}
+                            </Button>
+                          </Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
         </>
       ) : null}
     </div>

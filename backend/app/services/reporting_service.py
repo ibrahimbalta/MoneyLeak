@@ -1,10 +1,14 @@
 from collections import defaultdict
 from datetime import date, datetime, timezone
 from decimal import Decimal
+import html as html_lib
 import io
+import math
 from typing import Any
 import uuid
 
+from reportlab.graphics.charts.barcharts import HorizontalBarChart
+from reportlab.graphics.shapes import Drawing, String
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -333,6 +337,48 @@ def generate_executive_audit_pdf(
     story.append(cat_tbl)
     story.append(Spacer(1, 4 * mm))
 
+    # Vector Bar Chart of 5-Engine Leakage Exposure inside PDF
+    if cat_agg:
+        sorted_cats = sorted(cat_agg.items(), key=lambda kv: kv[1]["potential"], reverse=True)
+        chart_vals = [float(v["potential"]) for _, v in sorted_cats]
+        chart_labels = [type_labels.get(k, k)[:24] for k, _ in sorted_cats]
+        max_val = max(chart_vals) if chart_vals else 1.0
+        if max_val > 0:
+            drawing = Drawing(178 * mm, 52 * mm)
+            bc = HorizontalBarChart()
+            bc.x = 46 * mm
+            bc.y = 6 * mm
+            bc.height = 40 * mm
+            bc.width = 122 * mm
+            bc.data = [chart_vals]
+            bc.categoryAxis.categoryNames = chart_labels
+            bc.categoryAxis.labels.fontName = "Helvetica"
+            bc.categoryAxis.labels.fontSize = 7.5
+            bc.valueAxis.valueMin = 0
+            bc.valueAxis.valueMax = max_val * 1.15
+            bc.valueAxis.labels.fontName = "Helvetica"
+            bc.valueAxis.labels.fontSize = 7
+            bc.bars[0].fillColor = NAVY
+            bc.bars[0].strokeColor = NAVY
+            bc.barLabels.nudge = 4
+            bc.barLabelFormat = "%.0f"
+            bc.barLabels.fontName = "Helvetica-Bold"
+            bc.barLabels.fontSize = 7
+            bc.barLabels.fillColor = TEXT_DARK
+            drawing.add(
+                String(
+                    0,
+                    48 * mm,
+                    "Grafik: Tespit Motoru Bazinda Potansiyel Kacak" if is_tr else "Chart: Potential Leakage Exposure by Detection Engine",
+                    fontName="Helvetica-Bold",
+                    fontSize=8.5,
+                    fillColor=NAVY,
+                )
+            )
+            drawing.add(bc)
+            story.append(drawing)
+            story.append(Spacer(1, 3 * mm))
+
     sec3_title = "3. En Yuksek Riskli Ilk 10 Tedarikci" if is_tr else "3. Top 10 Suppliers by Leakage Exposure"
     story.append(Paragraph(sec3_title, h2_style))
     sup_rows = [["Tedarikci ID" if is_tr else "Supplier ID", "Tedarikci Adi" if is_tr else "Supplier Name", "Bulgu" if is_tr else "Findings", "Potansiyel Tutar" if is_tr else "Potential Exposure"]]
@@ -489,3 +535,330 @@ def generate_claim_pack_pdf(org: Organization, finding: Finding) -> bytes:
 
     doc.build(story)
     return buf.getvalue()
+
+
+def generate_executive_audit_html(
+    db: Session,
+    *,
+    org: Organization,
+    target_currency: str,
+    data_scope: str = "all",
+    lang: str = "tr",
+) -> str:
+    """Generate a self-contained, interactive, boardroom-ready HTML5 Executive Audit Dossier with SVG charts."""
+    is_tr = lang.lower() == "tr"
+    summary = compute_consolidated_summary(
+        db,
+        organization_id=org.id,
+        target_currency=target_currency,
+        data_scope=data_scope,
+    )
+
+    all_stmt = select(Finding).where(Finding.organization_id == org.id)
+    if data_scope == "real":
+        all_stmt = all_stmt.where(Finding.is_demo.is_(False))
+    elif data_scope == "demo":
+        all_stmt = all_stmt.where(Finding.is_demo.is_(True))
+    all_findings = db.execute(all_stmt).scalars().all()
+    top_findings = sorted(all_findings, key=lambda x: x.potential_amount, reverse=True)[:50]
+
+    type_labels = {
+        "DUPLICATE_PAYMENT": "Çift Ödemeler" if is_tr else "Duplicate Payments",
+        "PRICE_VARIANCE": "Fiyat Sapmaları" if is_tr else "Price Variance",
+        "GR_IR_MISMATCH": "GR/IR Uyumsuzluğu" if is_tr else "GR/IR Mismatch",
+        "MISSING_CREDIT_NOTE": "Eksik Alacak Dekontları" if is_tr else "Missing Credit Notes",
+        "MISSED_CASH_DISCOUNT": "Kaçırılan Erken Ödeme İskontosu" if is_tr else "Missed Cash Discounts",
+    }
+    sev_labels = {
+        "CRITICAL": "Kritik" if is_tr else "Critical",
+        "HIGH": "Yüksek" if is_tr else "High",
+        "MEDIUM": "Orta" if is_tr else "Medium",
+        "LOW": "Düşük" if is_tr else "Low",
+    }
+    sev_colors = {
+        "CRITICAL": "#DC2626",
+        "HIGH": "#D97706",
+        "MEDIUM": "#0284C7",
+        "LOW": "#64748B",
+    }
+    status_labels = {
+        "POTENTIAL": "Potansiyel" if is_tr else "Potential",
+        "UNDER_REVIEW": "İncelemede" if is_tr else "Under Review",
+        "VALIDATED": "Doğrulandı" if is_tr else "Validated",
+        "RECOVERY_REQUESTED": "Tahsilat Talep Edildi" if is_tr else "Recovery Requested",
+        "RECOVERED": "Tahsil Edildi" if is_tr else "Recovered",
+        "REJECTED": "Reddedildi" if is_tr else "Rejected",
+        "CLOSED": "Kapatıldı" if is_tr else "Closed",
+    }
+
+    cat_agg: dict[str, dict[str, Any]] = defaultdict(lambda: {"count": 0, "potential": Decimal("0.00"), "currency": summary["target_currency"]})
+    sup_agg: dict[str, dict[str, Any]] = defaultdict(lambda: {"name": "", "count": 0, "potential": Decimal("0.00"), "currency": summary["target_currency"]})
+    sev_counts: dict[str, int] = defaultdict(int)
+
+    for f in all_findings:
+        cat_agg[f.finding_type]["count"] += 1
+        cat_agg[f.finding_type]["potential"] += f.potential_amount
+        cat_agg[f.finding_type]["currency"] = f.currency
+        sup_agg[f.supplier_id]["name"] = f.supplier_name or f.supplier_id
+        sup_agg[f.supplier_id]["count"] += 1
+        sup_agg[f.supplier_id]["potential"] += f.potential_amount
+        sup_agg[f.supplier_id]["currency"] = f.currency
+        sev_counts[f.severity] += 1
+
+    sorted_cats = sorted(cat_agg.items(), key=lambda kv: kv[1]["potential"], reverse=True)
+    top_suppliers = sorted(sup_agg.items(), key=lambda kv: kv[1]["potential"], reverse=True)[:10]
+
+    # Build SVG 1: 5-Engine Horizontal Bar Chart
+    max_cat = max((float(v["potential"]) for _, v in sorted_cats), default=1.0) or 1.0
+    cat_bars_svg = []
+    for idx, (k, v) in enumerate(sorted_cats):
+        y = 14 + idx * 42
+        val_f = float(v["potential"])
+        pct_w = max(4.0, (val_f / max_cat) * 320.0)
+        label = html_lib.escape(type_labels.get(k, k))
+        val_txt = html_lib.escape(f"{v['currency']} {v['potential']:,.2f} ({v['count']})")
+        cat_bars_svg.append(
+            f'<text x="0" y="{y + 14}" fill="#0F172A" font-size="12" font-weight="600">{label}</text>'
+            f'<rect x="210" y="{y}" width="320" height="22" rx="4" fill="#F1F5F9" />'
+            f'<rect x="210" y="{y}" width="{pct_w:.1f}" height="22" rx="4" fill="#0B192C" />'
+            f'<text x="540" y="{y + 15}" fill="#334155" font-size="11.5" font-weight="600">{val_txt}</text>'
+        )
+    svg_cat_h = max(80, 24 + len(sorted_cats) * 42)
+    svg_engines = f'<svg viewBox="0 0 700 {svg_cat_h}" width="100%" xmlns="http://www.w3.org/2000/svg">{"".join(cat_bars_svg)}</svg>'
+
+    # Build SVG 2: Severity Donut Chart
+    total_sev = sum(sev_counts.values()) or 1
+    circumference = 2 * math.pi * 54
+    offset = 0.0
+    donut_arcs = []
+    donut_legend = []
+    for s_key in ("CRITICAL", "HIGH", "MEDIUM", "LOW"):
+        cnt = sev_counts.get(s_key, 0)
+        if cnt <= 0:
+            continue
+        seg = (cnt / total_sev) * circumference
+        color = sev_colors[s_key]
+        donut_arcs.append(
+            f'<circle cx="72" cy="72" r="54" fill="none" stroke="{color}" stroke-width="20" '
+            f'stroke-dasharray="{seg:.2f} {circumference:.2f}" stroke-dashoffset="-{offset:.2f}" '
+            f'transform="rotate(-90 72 72)" />'
+        )
+        offset += seg
+        pct = (cnt / total_sev) * 100
+        donut_legend.append(
+            f'<div class="legend-row"><span class="dot" style="background:{color}"></span>'
+            f'<span class="legend-label">{html_lib.escape(sev_labels[s_key])}</span>'
+            f'<span class="legend-val">{cnt:,} ({pct:.1f}%)</span></div>'
+        )
+    svg_donut = (
+        f'<svg viewBox="0 0 144 144" width="144" height="144" xmlns="http://www.w3.org/2000/svg">'
+        f'<circle cx="72" cy="72" r="54" fill="none" stroke="#E2E8F0" stroke-width="20" />'
+        f'{"".join(donut_arcs)}'
+        f'<text x="72" y="68" text-anchor="middle" font-size="18" font-weight="700" fill="#0B192C">{len(all_findings):,}</text>'
+        f'<text x="72" y="85" text-anchor="middle" font-size="10" fill="#64748B">{"Bulgu" if is_tr else "Findings"}</text>'
+        f'</svg>'
+    )
+
+    # Build SVG 3: Top 10 Suppliers Bar Chart
+    max_sup = max((float(sv["potential"]) for _, sv in top_suppliers), default=1.0) or 1.0
+    sup_bars_svg = []
+    for idx, (sid, sv) in enumerate(top_suppliers):
+        y = 12 + idx * 34
+        val_f = float(sv["potential"])
+        pct_w = max(4.0, (val_f / max_sup) * 320.0)
+        sname = html_lib.escape((sv["name"] or sid)[:26])
+        val_txt = html_lib.escape(f"{sv['currency']} {sv['potential']:,.2f} ({sv['count']})")
+        sup_bars_svg.append(
+            f'<text x="0" y="{y + 13}" fill="#0F172A" font-size="11.5" font-weight="600">{sname}</text>'
+            f'<rect x="210" y="{y}" width="320" height="18" rx="4" fill="#F1F5F9" />'
+            f'<rect x="210" y="{y}" width="{pct_w:.1f}" height="18" rx="4" fill="#059669" />'
+            f'<text x="540" y="{y + 13}" fill="#334155" font-size="11" font-weight="600">{val_txt}</text>'
+        )
+    svg_sup_h = max(80, 20 + len(top_suppliers) * 34)
+    svg_suppliers = f'<svg viewBox="0 0 700 {svg_sup_h}" width="100%" xmlns="http://www.w3.org/2000/svg">{"".join(sup_bars_svg)}</svg>'
+
+    # Top 50 Findings HTML Table Rows
+    finding_rows_html = []
+    for f in top_findings:
+        sev_col = sev_colors.get(f.severity, "#64748B")
+        finding_rows_html.append(
+            f'<tr data-type="{html_lib.escape(f.finding_type)}">'
+            f'<td class="mono bold">{html_lib.escape(f.finding_code)}</td>'
+            f'<td><div class="bold">{html_lib.escape(f.title)}</div>'
+            f'<div class="muted">{html_lib.escape(f.supplier_name or f.supplier_id)} • CC {html_lib.escape(f.company_code)}</div></td>'
+            f'<td><span class="pill">{html_lib.escape(type_labels.get(f.finding_type, f.finding_type))}</span></td>'
+            f'<td><span class="sev-pill" style="color:{sev_col};border-color:{sev_col}33;background:{sev_col}14">{html_lib.escape(sev_labels.get(f.severity, f.severity))}</span></td>'
+            f'<td>{html_lib.escape(status_labels.get(f.finding_status, f.finding_status))}</td>'
+            f'<td class="right mono bold">{html_lib.escape(f.currency)} {f.potential_amount:,.2f}</td>'
+            f'<td class="right mono emerald">{html_lib.escape(f.currency)} {f.recovered_amount:,.2f}</td>'
+            f'</tr>'
+        )
+
+    c = summary["consolidated"]
+    curr = html_lib.escape(summary["target_currency"])
+    org_name = html_lib.escape(org.name)
+    gen_ts = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    page_title = f"MoneyLeak Hunter — {'CFO Yönetici Denetim Raporu' if is_tr else 'CFO Executive Audit Report'} ({org_name})"
+
+    engine_filter_opts = "".join(
+        f'<option value="{k}">{html_lib.escape(v)}</option>' for k, v in type_labels.items()
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="{lang}">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{page_title}</title>
+  <style>
+    :root {{ --navy:#071324; --emerald:#059669; --slate:#475569; --border:#E2E8F0; --bg:#F8FAFC; }}
+    * {{ box-sizing:border-box; }}
+    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:var(--bg); color:#0F172A; line-height:1.45; }}
+    .wrap {{ max-width:1160px; margin:0 auto; padding:28px 20px 56px; }}
+    .banner {{ background:var(--navy); color:#fff; border-radius:14px; padding:26px 28px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:16px; }}
+    .brand {{ display:flex; align-items:center; gap:12px; }}
+    .logo {{ width:40px; height:40px; border-radius:9px; background:#0F2442; border:1px solid rgba(52,211,153,.35); color:#34D399; font-weight:800; display:flex; align-items:center; justify-content:center; font-size:14px; }}
+    .banner h1 {{ margin:0; font-size:21px; letter-spacing:-.02em; }}
+    .banner p {{ margin:4px 0 0; font-size:12px; color:#94A3B8; }}
+    .meta {{ text-align:right; font-size:12px; color:#CBD5E1; }}
+    .print-btn {{ margin-top:8px; background:#059669; color:#fff; border:none; border-radius:7px; padding:8px 14px; font-size:12px; font-weight:600; cursor:pointer; }}
+    .print-btn:hover {{ background:#047857; }}
+    .kpis {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin-top:20px; }}
+    .kpi {{ background:#fff; border:1px solid var(--border); border-radius:12px; padding:18px 20px; }}
+    .kpi.emerald-card {{ border-color:#A7F3D0; background:#ECFDF5; }}
+    .kpi-label {{ font-size:11.5px; font-weight:600; color:var(--slate); text-transform:uppercase; letter-spacing:.03em; }}
+    .kpi-val {{ font-size:24px; font-weight:800; margin-top:6px; font-variant-numeric:tabular-nums; color:#071324; }}
+    .kpi.emerald-card .kpi-val {{ color:#047857; }}
+    .grid-2 {{ display:grid; grid-template-columns:2fr 1fr; gap:16px; margin-top:18px; }}
+    @media (max-width:860px) {{ .grid-2 {{ grid-template-columns:1fr; }} .meta {{ text-align:left; }} }}
+    .card {{ background:#fff; border:1px solid var(--border); border-radius:12px; padding:20px; margin-top:18px; }}
+    .grid-2 .card {{ margin-top:0; }}
+    .card h2 {{ margin:0 0 14px; font-size:15px; color:var(--navy); }}
+    .donut-wrap {{ display:flex; align-items:center; gap:20px; flex-wrap:wrap; }}
+    .legend {{ flex:1; min-width:140px; display:flex; flex-direction:column; gap:8px; }}
+    .legend-row {{ display:flex; align-items:center; justify-content:space-between; font-size:12px; }}
+    .dot {{ width:10px; height:10px; border-radius:50%; margin-right:8px; display:inline-block; }}
+    .legend-label {{ flex:1; font-weight:600; color:#334155; }}
+    .legend-val {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; color:#0F172A; font-weight:600; }}
+    .toolbar {{ display:flex; flex-wrap:wrap; gap:10px; margin-bottom:14px; }}
+    .toolbar input, .toolbar select {{ height:34px; border:1px solid #CBD5E1; border-radius:7px; padding:0 12px; font-size:12px; background:#fff; }}
+    .toolbar input {{ flex:1; min-width:220px; }}
+    table {{ width:100%; border-collapse:collapse; font-size:12px; }}
+    th {{ text-align:left; background:#F8FAFC; color:#475569; font-weight:700; padding:10px 12px; border-bottom:1px solid var(--border); }}
+    td {{ padding:10px 12px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }}
+    tr:hover td {{ background:#F8FAFC; }}
+    .right {{ text-align:right; }}
+    .mono {{ font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }}
+    .bold {{ font-weight:700; color:#0F172A; }}
+    .muted {{ font-size:11px; color:#64748B; margin-top:2px; }}
+    .emerald {{ color:#047857; font-weight:700; }}
+    .pill {{ display:inline-block; background:#F1F5F9; color:#334155; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }}
+    .sev-pill {{ display:inline-block; border:1px solid; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }}
+    .footer {{ margin-top:24px; text-align:center; font-size:11px; color:#64748B; }}
+    @media print {{ .no-print {{ display:none !important; }} body {{ background:#fff; }} .wrap {{ padding:0; }} }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="banner">
+      <div class="brand">
+        <div class="logo">ML</div>
+        <div>
+          <h1>{"MONEYLEAK HUNTER — CFO YÖNETİCİ DENETİM RAPORU" if is_tr else "MONEYLEAK HUNTER — CFO EXECUTIVE AUDIT REPORT"}</h1>
+          <p>{org_name} • {"Kapsam" if is_tr else "Scope"}: {html_lib.escape(data_scope.upper())} • {"Para Birimi" if is_tr else "Currency"}: {curr}</p>
+        </div>
+      </div>
+      <div class="meta">
+        <div>{"Oluşturulma" if is_tr else "Generated"}: {gen_ts}</div>
+        <div>{"Toplam Bulgu" if is_tr else "Total Findings"}: <strong>{len(all_findings):,}</strong></div>
+        <button class="print-btn no-print" onclick="window.print()">{"Yazdır / PDF Olarak Kaydet" if is_tr else "Print / Save as PDF"}</button>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">{"Potansiyel Kaçak" if is_tr else "Potential Leakage"}</div>
+        <div class="kpi-val">{curr} {Decimal(c['potential']):,.2f}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">{"Doğrulanmış Kaçak" if is_tr else "Validated Leakage"}</div>
+        <div class="kpi-val">{curr} {Decimal(c['validated']):,.2f}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">{"Geri Kazanılabilir Tutar" if is_tr else "Recoverable Amount"}</div>
+        <div class="kpi-val">{curr} {Decimal(c['recoverable']):,.2f}</div>
+      </div>
+      <div class="kpi emerald-card">
+        <div class="kpi-label">{"Tahsil Edilen Tutar" if is_tr else "Recovered Amount"}</div>
+        <div class="kpi-val">{curr} {Decimal(c['recovered']):,.2f}</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h2>{"1. Tespit Motoru Bazında Kaçak Dağılımı" if is_tr else "1. Leakage Exposure by Detection Engine"}</h2>
+        {svg_engines}
+      </div>
+      <div class="card">
+        <h2>{"2. Önem Derecesi Dağılımı" if is_tr else "2. Severity Distribution"}</h2>
+        <div class="donut-wrap">
+          {svg_donut}
+          <div class="legend">{"".join(donut_legend)}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>{"3. En Yüksek Riskli İlk 10 Tedarikçi" if is_tr else "3. Top 10 Suppliers by Financial Exposure"}</h2>
+      {svg_suppliers}
+    </div>
+
+    <div class="card">
+      <h2>{"4. En Yüksek Tutarlı İlk 50 Finansal Kaçak Bulgusu" if is_tr else "4. Top 50 Highest-Value Financial Leakage Findings"}</h2>
+      <div class="toolbar no-print">
+        <input id="q" type="text" placeholder="{"Bulgu kodu, tedarikçi veya başlık ara…" if is_tr else "Search finding code, supplier, or title…"}" oninput="filterRows()" />
+        <select id="cat" onchange="filterRows()">
+          <option value="">{"Tüm Motorlar" if is_tr else "All Engines"}</option>
+          {engine_filter_opts}
+        </select>
+      </div>
+      <div style="overflow-x:auto">
+        <table id="findingsTable">
+          <thead>
+            <tr>
+              <th>{"Kod" if is_tr else "Code"}</th>
+              <th>{"Özet & Tedarikçi" if is_tr else "Summary & Supplier"}</th>
+              <th>{"Motor" if is_tr else "Engine"}</th>
+              <th>{"Önem" if is_tr else "Severity"}</th>
+              <th>{"Durum" if is_tr else "Status"}</th>
+              <th class="right">{"Potansiyel" if is_tr else "Potential"}</th>
+              <th class="right">{"Tahsil" if is_tr else "Recovered"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {"".join(finding_rows_html)}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="footer">
+      MoneyLeak Hunter — {"ERP'nizin kaçırdığı parayı bulun." if is_tr else "Find the money your ERP missed."} • DECIMAL(18,4) • {"Salt Okunur SAP Denetim Mimarisi" if is_tr else "Read-Only SAP Audit Architecture"}
+    </div>
+  </div>
+  <script>
+    function filterRows() {{
+      var q = (document.getElementById('q').value || '').toLowerCase();
+      var cat = document.getElementById('cat').value || '';
+      var rows = document.querySelectorAll('#findingsTable tbody tr');
+      rows.forEach(function(tr) {{
+        var txt = tr.innerText.toLowerCase();
+        var t = tr.getAttribute('data-type') || '';
+        var ok = (!q || txt.indexOf(q) !== -1) && (!cat || t === cat);
+        tr.style.display = ok ? '' : 'none';
+      }});
+    }}
+  </script>
+</body>
+</html>
+"""

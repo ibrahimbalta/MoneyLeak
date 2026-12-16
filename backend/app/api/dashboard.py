@@ -270,6 +270,27 @@ def get_dashboard_summary(
             }
             for a in recent_audit
         ],
+        "top_findings": [
+            {
+                "id": str(f.id),
+                "finding_code": f.finding_code,
+                "finding_type": f.finding_type,
+                "severity": f.severity,
+                "title": f.title,
+                "supplier_id": f.supplier_id,
+                "supplier_name": f.supplier_name,
+                "company_code": f.company_code,
+                "currency": f.currency,
+                "potential_amount": str(f.potential_amount.quantize(Decimal("0.01"))),
+                "finding_status": f.finding_status,
+                "is_demo": f.is_demo,
+            }
+            for f in sorted(
+                [x for x in findings if x.currency == active_currency],
+                key=lambda x: x.potential_amount,
+                reverse=True,
+            )[:5]
+        ],
         "filter_options": {
             "company_codes": company_codes,
             "plants": plants,

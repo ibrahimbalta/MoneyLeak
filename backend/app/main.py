@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import uuid
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -39,8 +40,8 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="MoneyLeak Hunter API",
-    description="Enterprise Financial Leakage Detection & Recovery Intelligence Platform (Phase 1)",
-    version="1.0.0-phase1",
+    description="Enterprise Financial Leakage Detection & Recovery Intelligence Platform for SAP ECC & S/4HANA",
+    version="2.0.0-enterprise",
     lifespan=lifespan,
 )
 
@@ -50,11 +51,13 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-CSRF-Token"],
+    expose_headers=["Content-Disposition", "X-Request-ID"],
 )
 
 
 @app.middleware("http")
 async def security_headers_and_rate_limit(request: Request, call_next):
+    request_id = str(uuid.uuid4())
     # General API rate limiting (per IP)
     if request.url.path.startswith("/api/") and request.url.path != "/api/v1/auth/login":
         ip = request.client.host if request.client else "unknown"
@@ -67,15 +70,19 @@ async def security_headers_and_rate_limit(request: Request, call_next):
             return JSONResponse(
                 status_code=429,
                 content={"detail": f"Rate limit exceeded. Retry after {retry_after}s."},
-                headers={"Retry-After": str(retry_after)},
+                headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
             )
 
     response: Response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     response.headers["Cache-Control"] = "no-store"
+    if settings.APP_ENV == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains; preload"
     return response
 
 
@@ -94,5 +101,6 @@ def health_check():
         "status": "healthy",
         "product": settings.APP_NAME,
         "tagline": settings.APP_TAGLINE,
-        "phase": "Phase 1",
+        "version": "2.0.0-enterprise",
+        "security_headers": True,
     }

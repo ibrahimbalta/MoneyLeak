@@ -136,7 +136,7 @@ export default function ReportsPage() {
       </div>
 
       {/* Downloadable Executive Reports */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <Card className="border-slate-300">
           <CardHeader className="flex flex-row items-center justify-between">
             <div className="flex items-center gap-2">
@@ -144,7 +144,7 @@ export default function ReportsPage() {
               <CardTitle>{t("reports.pdf_title")}</CardTitle>
             </div>
             <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200">
-              {locale === "tr" ? "Yönetim Kurulu Hazır" : "Board-Ready"}
+              {locale === "tr" ? "Grafikli PDF" : "Charts PDF"}
             </Badge>
           </CardHeader>
           <CardContent className="text-xs space-y-3">
@@ -179,6 +179,75 @@ export default function ReportsPage() {
                 >
                   <Download className="h-3.5 w-3.5" />
                   {downloading === "pdf_en" ? "…" : `${t("reports.download_pdf_en")} (${targetCurrency})`}
+                </Button>
+              </div>
+            ) : (
+              <span className="text-amber-700 font-medium">
+                Requires reports:export permission
+              </span>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="border-emerald-300 bg-emerald-50/20">
+          <CardHeader className="flex flex-row items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Globe className="h-4 w-4 text-emerald-700" />
+              <CardTitle>
+                {locale === "tr"
+                  ? "İnteraktif Grafikli Rapor (HTML)"
+                  : "Interactive Graphical Report (HTML)"}
+              </CardTitle>
+            </div>
+            <Badge className="bg-[#0B192C] text-emerald-300 border-[#0B192C]">
+              {locale === "tr" ? "SVG Grafikler" : "Interactive SVG"}
+            </Badge>
+          </CardHeader>
+          <CardContent className="text-xs space-y-3">
+            <p className="text-slate-600 leading-relaxed">
+              {locale === "tr"
+                ? "Çevrimdışı her tarayıcıda açılabilen, 3 vektörel SVG grafik (5 motor, önem dağılımı, ilk 10 tedarikçi), canlı arama/filtre ve PDF yazdırma özellikli yönetim kurulu dosyası."
+                : "Self-contained offline HTML5 boardroom dossier with 3 vector SVG charts (5 engines, severity donut, top 10 suppliers), live search/filter, and Print-to-PDF."}
+            </p>
+            {hasPermission("reports:export") ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white"
+                  disabled={downloading === "html_tr"}
+                  onClick={() =>
+                    handleDownload(
+                      "html_tr",
+                      `/api/v1/reports/executive-audit.html?target_currency=${targetCurrency}&data_scope=${dataScope}&lang=tr`,
+                      `moneyleak_grafikli_rapor_${targetCurrency}_TR.html`
+                    )
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {downloading === "html_tr"
+                    ? "…"
+                    : locale === "tr"
+                    ? `Türkçe HTML İndir (${targetCurrency})`
+                    : `Turkish HTML (${targetCurrency})`}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={downloading === "html_en"}
+                  onClick={() =>
+                    handleDownload(
+                      "html_en",
+                      `/api/v1/reports/executive-audit.html?target_currency=${targetCurrency}&data_scope=${dataScope}&lang=en`,
+                      `moneyleak_interactive_report_${targetCurrency}_EN.html`
+                    )
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {downloading === "html_en"
+                    ? "…"
+                    : locale === "tr"
+                    ? `İngilizce HTML İndir (${targetCurrency})`
+                    : `English HTML (${targetCurrency})`}
                 </Button>
               </div>
             ) : (

@@ -15,6 +15,7 @@ from app.services.reporting_service import (
     compute_consolidated_summary,
     ensure_default_fx_rates,
     generate_claim_pack_pdf,
+    generate_executive_audit_html,
     generate_executive_audit_pdf,
 )
 
@@ -158,6 +159,41 @@ def download_executive_audit_pdf(
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'attachment; filename="moneyleak_executive_audit_{target_currency.upper()}_{lang}.pdf"'
+        },
+    )
+
+
+@router.get("/executive-audit.html")
+def download_executive_audit_html(
+    request: Request,
+    target_currency: str = Query("EUR", min_length=3, max_length=3),
+    data_scope: str = Query("all", pattern="^(all|real|demo)$"),
+    lang: str = Query("tr", pattern="^(en|tr)$"),
+    ctx: AuthContext = Depends(require_permission("reports:export")),
+    db: Session = Depends(get_db),
+):
+    html_content = generate_executive_audit_html(
+        db,
+        org=ctx.organization,
+        target_currency=target_currency,
+        data_scope=data_scope,
+        lang=lang,
+    )
+    log_audit_event(
+        db,
+        organization_id=ctx.organization_id,
+        user_id=ctx.user_id,
+        action="REPORT_EXPORT_EXECUTIVE_HTML",
+        resource_type="report",
+        ip_address=get_client_ip(request),
+        metadata={"target_currency": target_currency.upper(), "data_scope": data_scope, "lang": lang},
+    )
+    db.commit()
+    return Response(
+        content=html_content,
+        media_type="text/html; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="moneyleak_executive_audit_{target_currency.upper()}_{lang}.html"'
         },
     )
 
