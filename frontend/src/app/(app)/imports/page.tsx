@@ -97,12 +97,17 @@ export default function DataImportsPage() {
         prev.map((item, idx) => (idx === i ? { ...item, status: "uploading", error: undefined } : item))
       );
       try {
+        const lowerName = f.name.toLowerCase();
+        const isXes = lowerName.endsWith(".xes") || lowerName.endsWith(".xes.gz");
         const form = new FormData();
         form.append("sap_source_system", sapSystem);
-        form.append("allow_duplicate_file", "true");
+        if (!isXes) {
+          form.append("allow_duplicate_file", "true");
+        }
         form.append("file", f);
 
-        const res = await apiFetch<any>("/api/v1/imports/smart-import", {
+        const endpoint = isXes ? "/api/v1/imports/import-xes" : "/api/v1/imports/smart-import";
+        const res = await apiFetch<any>(endpoint, {
           method: "POST",
           body: form,
         });
@@ -315,7 +320,7 @@ export default function DataImportsPage() {
               <input
                 type="file"
                 multiple
-                accept=".csv,.xlsx"
+                accept=".csv,.xlsx,.xes,.gz"
                 className="hidden"
                 disabled={smartRunning || !hasPermission("imports:confirm")}
                 onChange={(e) => handleSmartFilesSelected(e.target.files)}

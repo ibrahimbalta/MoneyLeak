@@ -1,3 +1,4 @@
+import hashlib
 import tempfile
 import uuid
 from pathlib import Path
@@ -8,6 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, joinedload
 
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import AuthContext, get_client_ip, require_permission
 from app.models.imports import ImportBatch, ImportColumnMapping, ImportFile, SourceRecord
@@ -20,6 +22,7 @@ from app.services.import_service import (
     parse_uploaded_file_rows,
     validate_batch_rows,
 )
+from app.services.xes_import_service import import_xes_event_log
 
 router = APIRouter(prefix="/api/v1/imports", tags=["SAP Data Import Center"])
 
@@ -227,6 +230,87 @@ async def smart_auto_import_file(
     ).unique().scalar_one()
     res = _serialize_batch(batch)
     res["auto_detected_category"] = detected_category
+    return res
+
+
+@router.post("/import-xes")
+async def import_sap_xes_file(
+    request: Request,
+    sap_source_system: str = Form("SAP_S4HANA"),
+    max_po_items: int = Form(2500),
+    file: UploadFile = File(...),
+    ctx: AuthContext = Depends(require_permission("imports:confirm")),
+    db: Session = Depends(get_db),
+):
+    """Stream-import an IEEE 1849 SAP Process Mining .xes or .xes.gz file directly into all 9 canonical SAP tables."""
+    orig_name = Path(file.filename or "upload.xes").name
+    lower_name = orig_name.lower()
+    if not (lower_name.endswith(".xes") or lower_name.endswith(".xes.gz")):
+        raise HTTPException(
+            status_code=400,
+            detail="Only .xes and .xes.gz SAP process event logs are supported on this endpoint.",
+        )
+
+    settings = get_settings()
+    org_dir = settings.upload_path / str(ctx.organization_id)
+    org_dir.mkdir(parents=True, exist_ok=True)
+    ext = ".xes.gz" if lower_name.endswith(".xes.gz") else ".xes"
+    stored_path = org_dir / f"{uuid.uuid4().hex}{ext}"
+
+    hasher = hashlib.sha256()
+    total_bytes = 0
+    try:
+        with open(stored_path, "wb") as out_f:
+            while True:
+                chunk = await file.read(1024 * 256)
+                if not chunk:
+                    break
+                out_f.write(chunk)
+                hasher.update(chunk)
+                total_bytes += len(chunk)
+    except Exception as exc:
+        stored_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"Failed reading XES upload: {exc}") from exc
+
+    if total_bytes == 0:
+        stored_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail="Uploaded XES file is empty.")
+
+    try:
+        batch, counts = import_xes_event_log(
+            db,
+            organization_id=ctx.organization_id,
+            user_id=ctx.user_id,
+            file_path=stored_path,
+            original_filename=orig_name,
+            file_size_bytes=total_bytes,
+            file_sha256=hasher.hexdigest(),
+            sap_source_system=sap_source_system,
+            max_po_items=max(100, min(max_po_items, 10000)),
+        )
+    except Exception as exc:
+        stored_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"Invalid or corrupted XES XML stream: {exc}") from exc
+
+    log_audit_event(
+        db,
+        organization_id=ctx.organization_id,
+        user_id=ctx.user_id,
+        action="IMPORT_XES_COMPLETED",
+        resource_type="import_batch",
+        resource_id=str(batch.id),
+        ip_address=get_client_ip(request),
+        metadata={"filename": orig_name, "counts": counts, "total_rows": batch.imported_rows},
+    )
+    db.commit()
+    batch = db.execute(
+        select(ImportBatch)
+        .options(joinedload(ImportBatch.files), joinedload(ImportBatch.column_mappings))
+        .where(ImportBatch.id == batch.id)
+    ).unique().scalar_one()
+    res = _serialize_batch(batch)
+    res["category_name"] = "SAP XES Event Log (9 Tables)"
+    res["xes_breakdown"] = counts
     return res
 
 
