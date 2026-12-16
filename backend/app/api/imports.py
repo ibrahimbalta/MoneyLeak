@@ -1,4 +1,6 @@
+import tempfile
 import uuid
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -13,7 +15,9 @@ from app.services.audit_service import log_audit_event
 from app.services.import_catalog import IMPORT_CATEGORIES, SUPPORTED_CURRENCIES, generate_template_csv
 from app.services.import_service import (
     confirm_and_import_batch,
+    detect_category_from_headers,
     handle_file_upload,
+    parse_uploaded_file_rows,
     validate_batch_rows,
 )
 
@@ -139,6 +143,90 @@ async def upload_import_file(
     ).unique().scalar_one()
     res = _serialize_batch(batch)
     res["suggested_mapping"] = suggested
+    return res
+
+
+@router.post("/smart-import")
+async def smart_auto_import_file(
+    request: Request,
+    sap_source_system: str = Form("SAP_S4HANA"),
+    allow_duplicate_file: bool = Form(True),
+    file: UploadFile = File(...),
+    ctx: AuthContext = Depends(require_permission("imports:confirm")),
+    db: Session = Depends(get_db),
+):
+    """Auto-detect SAP data category from file headers, auto-map columns, validate, and import in one step."""
+    orig_name = Path(file.filename or "upload").name
+    ext = Path(orig_name).suffix.lower()
+    if ext not in {".csv", ".xlsx"}:
+        raise HTTPException(status_code=400, detail=f"Invalid file extension '{ext}'. Only .csv and .xlsx are supported.")
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    # Inspect headers safely to auto-detect canonical category
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tmp:
+        tmp.write(raw_bytes)
+        tmp_path = Path(tmp.name)
+    try:
+        headers, _, _ = parse_uploaded_file_rows(tmp_path, ext)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+    detected_category = detect_category_from_headers(headers)
+    if not detected_category:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Could not automatically detect SAP category for '{orig_name}' from columns {headers[:8]}. "
+                "Please use the 5-Step Manual Wizard to map custom columns."
+            ),
+        )
+
+    await file.seek(0)
+    batch, imp_file, suggested = await handle_file_upload(
+        db,
+        organization_id=ctx.organization_id,
+        user_id=ctx.user_id,
+        data_category=detected_category,
+        sap_source_system=sap_source_system,
+        file=file,
+        allow_duplicate_file=allow_duplicate_file,
+    )
+
+    batch = confirm_and_import_batch(
+        db,
+        batch=batch,
+        imp_file=imp_file,
+        mapping=suggested,
+        user_id=ctx.user_id,
+    )
+
+    log_audit_event(
+        db,
+        organization_id=ctx.organization_id,
+        user_id=ctx.user_id,
+        action="IMPORT_SMART_AUTO_CONFIRMED",
+        resource_type="import_batch",
+        resource_id=str(batch.id),
+        ip_address=get_client_ip(request),
+        metadata={
+            "data_category": detected_category,
+            "filename": imp_file.original_filename,
+            "total_rows": batch.total_rows,
+            "imported_rows": batch.imported_rows,
+            "invalid_rows": batch.invalid_rows,
+        },
+    )
+    db.commit()
+    batch = db.execute(
+        select(ImportBatch)
+        .options(joinedload(ImportBatch.files), joinedload(ImportBatch.column_mappings))
+        .where(ImportBatch.id == batch.id)
+    ).unique().scalar_one()
+    res = _serialize_batch(batch)
+    res["auto_detected_category"] = detected_category
     return res
 
 

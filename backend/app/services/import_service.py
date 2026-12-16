@@ -205,6 +205,28 @@ def suggest_column_mapping(data_category: str, detected_columns: list[str]) -> d
     return mapping
 
 
+def detect_category_from_headers(detected_columns: list[str]) -> Optional[str]:
+    """Auto-detect which of the 11 SAP canonical categories a file belongs to based on its columns."""
+    norm_headers = {_normalize_header(c) for c in detected_columns}
+    best_cat: Optional[str] = None
+    best_score: tuple[int, int, int] = (-1, -1, -1)
+
+    for cat_key, cat in IMPORT_CATEGORIES.items():
+        mapping = suggest_column_mapping(cat_key, detected_columns)
+        req_fields = [f["name"] for f in cat["fields"] if f["required"]]
+        if not all(mapping.get(f) for f in req_fields):
+            continue
+        exact_matches = sum(1 for f in cat["fields"] if f["name"] in norm_headers)
+        total_matched = sum(1 for v in mapping.values() if v)
+        # Prefer category with most exact canonical header matches, then most total matched fields
+        score = (exact_matches, total_matched, len(req_fields))
+        if score > best_score:
+            best_score = score
+            best_cat = cat_key
+
+    return best_cat
+
+
 async def handle_file_upload(
     db: Session,
     *,

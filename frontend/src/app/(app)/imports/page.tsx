@@ -4,11 +4,14 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowRight,
   CheckCircle2,
   Download,
   FileSpreadsheet,
   History,
+  Loader2,
   ShieldCheck,
+  Sparkles,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -52,6 +55,85 @@ export default function DataImportsPage() {
   const [explicitConfirmed, setExplicitConfirmed] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Smart Multi-File Auto-Import state
+  const [smartFiles, setSmartFiles] = useState<File[]>([]);
+  const [smartRunning, setSmartRunning] = useState(false);
+  const [smartResults, setSmartResults] = useState<
+    Array<{
+      filename: string;
+      status: "pending" | "uploading" | "done" | "error";
+      category?: string;
+      imported?: number;
+      total?: number;
+      invalid?: number;
+      error?: string;
+    }>
+  >([]);
+
+  const handleSmartFilesSelected = (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const sorted = Array.from(fileList).sort((a, b) => a.name.localeCompare(b.name));
+    setSmartFiles(sorted);
+    setSmartResults(
+      sorted.map((f) => ({
+        filename: f.name,
+        status: "pending",
+      }))
+    );
+  };
+
+  const handleRunSmartImport = async () => {
+    if (smartFiles.length === 0 || smartRunning) return;
+    setSmartRunning(true);
+    setErrorMsg(null);
+    let successCount = 0;
+
+    for (let i = 0; i < smartFiles.length; i++) {
+      const f = smartFiles[i];
+      setSmartResults((prev) =>
+        prev.map((item, idx) => (idx === i ? { ...item, status: "uploading", error: undefined } : item))
+      );
+      try {
+        const form = new FormData();
+        form.append("sap_source_system", sapSystem);
+        form.append("allow_duplicate_file", "true");
+        form.append("file", f);
+
+        const res = await apiFetch<any>("/api/v1/imports/smart-import", {
+          method: "POST",
+          body: form,
+        });
+        successCount++;
+        setSmartResults((prev) =>
+          prev.map((item, idx) =>
+            idx === i
+              ? {
+                  ...item,
+                  status: "done",
+                  category: res.category_name || res.data_category,
+                  imported: res.imported_rows,
+                  total: res.total_rows,
+                  invalid: res.invalid_rows,
+                }
+              : item
+          )
+        );
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.detail : "Import failed.";
+        setSmartResults((prev) =>
+          prev.map((item, idx) => (idx === i ? { ...item, status: "error", error: msg } : item))
+        );
+      }
+    }
+
+    setSmartRunning(false);
+    pushToast({
+      title: "Smart Auto-Import finished",
+      description: `${successCount} of ${smartFiles.length} file(s) automatically detected and imported.`,
+      variant: successCount === smartFiles.length ? "success" : "warning",
+    });
+  };
 
   useEffect(() => {
     apiFetch<{ categories: any[] }>("/api/v1/imports/categories")
@@ -195,6 +277,125 @@ export default function DataImportsPage() {
           </Link>
         </div>
       </div>
+
+      {/* Smart Multi-File Auto-Import Card */}
+      <Card className="border-emerald-200 bg-gradient-to-br from-white to-emerald-50/30">
+        <CardHeader className="pb-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0B192C] text-emerald-400">
+                <Sparkles className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-sm font-semibold text-slate-900">
+                  Smart Auto-Import (Multi-File) — Zero Manual Mapping
+                </CardTitle>
+                <p className="text-xs text-slate-500">
+                  Select 1 or multiple CSV/XLSX files at once. MoneyLeak Hunter automatically detects each SAP category, maps columns, validates, and imports all valid rows.
+                </p>
+              </div>
+            </div>
+            {smartResults.some((r) => r.status === "done") && !smartRunning && (
+              <Link href="/analysis-runs">
+                <Button size="sm" className="bg-emerald-700 hover:bg-emerald-800 text-white">
+                  Run Leakage Analysis
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </Link>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+            <label className="flex-1 flex items-center justify-center gap-2.5 rounded-lg border-2 border-dashed border-slate-300 bg-white px-4 py-3 text-xs text-slate-600 hover:border-[#0B192C] hover:bg-slate-50 cursor-pointer transition-colors">
+              <Upload className="h-4 w-4 text-slate-500" />
+              <span className="font-medium text-slate-800">
+                {smartFiles.length > 0
+                  ? `${smartFiles.length} file(s) selected — click to change`
+                  : "Select 1 or multiple SAP CSV / XLSX files (e.g. all 9 files at once)"}
+              </span>
+              <input
+                type="file"
+                multiple
+                accept=".csv,.xlsx"
+                className="hidden"
+                disabled={smartRunning || !hasPermission("imports:confirm")}
+                onChange={(e) => handleSmartFilesSelected(e.target.files)}
+              />
+            </label>
+            <Button
+              onClick={handleRunSmartImport}
+              disabled={smartFiles.length === 0 || smartRunning || !hasPermission("imports:confirm")}
+              className="bg-[#0B192C] hover:bg-[#132946] text-white shrink-0"
+            >
+              {smartRunning ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Importing...
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-4 w-4" />
+                  Auto-Detect &amp; Import All
+                </>
+              )}
+            </Button>
+          </div>
+
+          {smartResults.length > 0 && (
+            <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium">File</th>
+                    <th className="px-3 py-2 text-left font-medium">Detected Category</th>
+                    <th className="px-3 py-2 text-right font-medium">Imported / Total</th>
+                    <th className="px-3 py-2 text-right font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {smartResults.map((r) => (
+                    <tr key={r.filename}>
+                      <td className="px-3 py-2 font-mono text-slate-800">{r.filename}</td>
+                      <td className="px-3 py-2 text-slate-700">
+                        {r.category ? (
+                          <Badge className="bg-slate-100 text-slate-700 border-slate-200">{r.category}</Badge>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-right font-mono text-slate-700">
+                        {r.total !== undefined ? `${r.imported ?? 0} / ${r.total}` : "—"}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {r.status === "pending" && (
+                          <Badge className="bg-slate-100 text-slate-600 border-slate-200">Pending</Badge>
+                        )}
+                        {r.status === "uploading" && (
+                          <span className="inline-flex items-center gap-1 text-blue-700 font-medium">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Importing...
+                          </span>
+                        )}
+                        {r.status === "done" && (
+                          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200">
+                            <CheckCircle2 className="h-3 w-3 mr-1" />
+                            Imported
+                          </Badge>
+                        )}
+                        {r.status === "error" && (
+                          <span className="text-red-700 font-medium" title={r.error}>
+                            {r.error}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Stepper */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
