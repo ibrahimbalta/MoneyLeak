@@ -5,6 +5,8 @@ from typing import Any
 SUPPORTED_CURRENCIES = {
     "EUR", "USD", "GBP", "CHF", "PLN", "CZK", "SEK", "NOK", "DKK",
     "JPY", "CAD", "AUD", "CNY", "TRY", "MXN", "INR", "BRL", "HUF", "RON",
+    "ZAR", "AED", "SAR", "SGD", "HKD", "KRW", "NZD", "MYR", "THB",
+    "IDR", "PHP", "ILS", "CLP", "COP", "PEN", "BGN", "RSD", "EGP", "MAD",
 }
 
 

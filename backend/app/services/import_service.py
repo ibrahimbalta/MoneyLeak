@@ -801,9 +801,10 @@ def confirm_and_import_batch(
     validation = validate_batch_rows(db, batch, imp_file, mapping)
     summary = validation["summary"]
     if not summary["can_confirm"]:
+        first_err = validation["errors"][0]["error"] if validation.get("errors") else ""
         raise HTTPException(
             status_code=400,
-            detail="Batch cannot be confirmed: ensure required columns are mapped and at least one valid row exists.",
+            detail=f"Batch cannot be confirmed: {first_err or 'ensure required columns are mapped and at least one valid row exists.'}",
         )
 
     batch.confirmed_by_user_id = user_id
