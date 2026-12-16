@@ -75,7 +75,16 @@ def get_dashboard_summary(
     category_breakdown: dict[str, dict] = defaultdict(lambda: {"count": 0, "by_currency": defaultdict(lambda: Decimal("0.00"))})
     monthly_trends: dict[str, dict] = defaultdict(lambda: {"potential": Decimal("0.00"), "recovered": Decimal("0.00"), "count": 0})
 
-    active_currency = currency.upper() if currency else ctx.organization.default_currency
+    finding_currencies = {f.currency for f in findings}
+    if currency:
+        active_currency = currency.upper()
+    elif not finding_currencies or ctx.organization.default_currency in finding_currencies:
+        active_currency = ctx.organization.default_currency
+    else:
+        curr_counts: dict[str, int] = defaultdict(int)
+        for f in findings:
+            curr_counts[f.currency] += 1
+        active_currency = max(curr_counts, key=lambda c: curr_counts[c])
 
     for f in findings:
         if f.is_demo:
