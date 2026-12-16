@@ -2,6 +2,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import uuid
 from datetime import date, datetime, timezone
@@ -53,7 +54,7 @@ ALLOWED_MIMES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/octet-stream",
 }
-MAX_PARQUET_ROWS = 25000  # Memory-safe streaming cap for large Data Lake Parquet files
+MAX_PARQUET_ROWS = int(os.environ.get("MAX_PARQUET_ROWS", "3000"))  # Memory-safe streaming cap for 512MB Render Free tier
 DANGEROUS_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t=", "\r=")
 
 
