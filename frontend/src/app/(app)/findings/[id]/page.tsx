@@ -4,8 +4,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Briefcase, Download, FileText, ShieldCheck } from "lucide-react";
-import { API_BASE_URL, apiFetch, ApiError } from "@/lib/api";
+import { apiDownload, apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n";
 import {
   FINDING_STATUS_META,
   FINDING_TYPE_LABELS,
@@ -37,8 +38,10 @@ const STATUSES = [
 export default function FindingDetailPage() {
   const params = useParams<{ id: string }>();
   const { hasPermission, pushToast } = useAuth();
+  const { locale, t, tFindingType, tStatus, tSeverity } = useI18n();
   const [finding, setFinding] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [newStatus, setNewStatus] = useState("UNDER_REVIEW");
@@ -135,24 +138,48 @@ export default function FindingDetailPage() {
           className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Back to Financial Findings
+          {locale === "tr" ? "Finansal Bulgulara Dön" : "Back to Financial Findings"}
         </Link>
         <div className="flex items-center gap-2">
           {hasPermission("reports:export") && (
-            <a
-              href={`${API_BASE_URL}/api/v1/reports/findings/${finding.id}/claim-pack.pdf`}
-              download
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={downloadingPdf}
+              onClick={async () => {
+                setDownloadingPdf(true);
+                try {
+                  await apiDownload(
+                    `/api/v1/reports/findings/${finding.id}/claim-pack.pdf`,
+                    `moneyleak_claim_pack_${finding.finding_code}.pdf`
+                  );
+                  pushToast({
+                    title: locale === "tr" ? "Talep Dosyası (PDF) indirildi" : "Claim Pack PDF downloaded",
+                    variant: "success",
+                  });
+                } catch (err) {
+                  pushToast({
+                    title: locale === "tr" ? "İndirme hatası" : "Download failed",
+                    description: err instanceof ApiError ? err.detail : "Error downloading PDF.",
+                    variant: "error",
+                  });
+                } finally {
+                  setDownloadingPdf(false);
+                }
+              }}
             >
-              <Button variant="outline" size="sm">
-                <Download className="h-3.5 w-3.5" />
-                Download Claim Pack (PDF)
-              </Button>
-            </a>
+              <Download className="h-3.5 w-3.5" />
+              {downloadingPdf
+                ? "…"
+                : locale === "tr"
+                ? "Tedarikçi Talep Dosyası (PDF)"
+                : "Download Claim Pack (PDF)"}
+            </Button>
           )}
           {hasPermission("recovery:manage") && (
             <Button size="sm" onClick={handleOpenRecoveryCase}>
               <Briefcase className="h-3.5 w-3.5" />
-              Open Recovery Case
+              {locale === "tr" ? "Geri Kazanım Vakası Aç" : "Open Recovery Case"}
             </Button>
           )}
         </div>
@@ -162,13 +189,13 @@ export default function FindingDetailPage() {
       <Card>
         <CardContent className="p-5">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-xs font-bold text-[#0B192C]">
+            <span className="font-mono text-xs font-bold text-[#0B192C]" translate="no">
               {finding.finding_code}
             </span>
-            <Badge className={sevMeta.className}>{sevMeta.label}</Badge>
-            <Badge className={statusMeta.className}>{statusMeta.label}</Badge>
+            <Badge className={sevMeta.className}>{tSeverity(finding.severity)}</Badge>
+            <Badge className={statusMeta.className}>{tStatus(finding.finding_status)}</Badge>
             <Badge className="bg-slate-100 text-slate-700 border-slate-200">
-              {FINDING_TYPE_LABELS[finding.finding_type] || finding.finding_type}
+              {tFindingType(finding.finding_type)}
             </Badge>
             {finding.is_demo && <DemoBadge />}
           </div>
@@ -179,26 +206,26 @@ export default function FindingDetailPage() {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-5 pt-4 border-t border-slate-100">
             <div>
-              <div className="text-[11px] text-slate-500">Potential Leakage</div>
-              <div className="text-lg font-bold text-slate-900 tabular-nums">
+              <div className="text-[11px] text-slate-500">{t("dash.kpi.potential")}</div>
+              <div className="text-lg font-bold text-slate-900 tabular-nums" translate="no">
                 {formatMoney(finding.potential_amount, finding.currency)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-500">Validated Amount</div>
-              <div className="text-lg font-bold text-slate-900 tabular-nums">
+              <div className="text-[11px] text-slate-500">{t("dash.kpi.validated")}</div>
+              <div className="text-lg font-bold text-slate-900 tabular-nums" translate="no">
                 {formatMoney(finding.validated_amount, finding.currency)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-500">Recoverable Amount</div>
-              <div className="text-lg font-bold text-indigo-700 tabular-nums">
+              <div className="text-[11px] text-slate-500">{t("dash.kpi.recoverable")}</div>
+              <div className="text-lg font-bold text-indigo-700 tabular-nums" translate="no">
                 {formatMoney(finding.recoverable_amount, finding.currency)}
               </div>
             </div>
             <div>
-              <div className="text-[11px] text-slate-500">Recovered Amount</div>
-              <div className="text-lg font-bold text-emerald-700 tabular-nums">
+              <div className="text-[11px] text-slate-500">{t("dash.kpi.recovered")}</div>
+              <div className="text-lg font-bold text-emerald-700 tabular-nums" translate="no">
                 {formatMoney(finding.recovered_amount, finding.currency)}
               </div>
             </div>

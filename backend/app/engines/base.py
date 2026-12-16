@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 import hashlib
 import re
@@ -86,7 +86,7 @@ class DetectionScope:
     date_from: Optional[date] = None
     date_to: Optional[date] = None
     engines: list[str] = field(default_factory=lambda: list(ALL_ENGINE_TYPES))
-    as_of_date: date = field(default_factory=lambda: datetime.utcnow().date())
+    as_of_date: date = field(default_factory=lambda: datetime.now(timezone.utc).date())
 
 
 @dataclass

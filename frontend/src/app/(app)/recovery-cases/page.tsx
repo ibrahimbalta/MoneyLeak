@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import {
   Badge,
@@ -15,6 +16,7 @@ import {
 
 export default function RecoveryCasesPage() {
   const { hasPermission, pushToast } = useAuth();
+  const { locale, t } = useI18n();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -55,9 +57,13 @@ export default function RecoveryCasesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 tracking-tight">Recovery Cases</h1>
+        <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+          {t("sidebar.recovery_cases")}
+        </h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Track supplier outreach, credit memo commitments, and verified cash recoveries linked to audit findings.
+          {locale === "tr"
+            ? "Denetim bulgularına bağlı tedarikçi itirazlarını, alacak dekontu taahhütlerini ve doğrulanmış nakit geri kazanımlarını takip edin."
+            : "Track supplier outreach, credit memo commitments, and verified cash recoveries linked to audit findings."}
         </p>
       </div>
 
@@ -109,12 +115,12 @@ export default function RecoveryCasesPage() {
                           onChange={(e) => updateStatus(rc.id, e.target.value)}
                           className="h-7 rounded border border-slate-300 bg-white px-2 text-xs"
                         >
-                          <option value="OPEN">OPEN</option>
-                          <option value="SUPPLIER_CONTACTED">SUPPLIER_CONTACTED</option>
-                          <option value="CREDIT_PROMISED">CREDIT_PROMISED</option>
-                          <option value="RECOVERED">RECOVERED</option>
-                          <option value="DISPUTED">DISPUTED</option>
-                          <option value="CLOSED">CLOSED</option>
+                          <option value="OPEN">{locale === "tr" ? "Açık" : "Open"}</option>
+                          <option value="SUPPLIER_CONTACTED">{locale === "tr" ? "Tedarikçiyle İletişime Geçildi" : "Supplier Contacted"}</option>
+                          <option value="CREDIT_PROMISED">{locale === "tr" ? "Alacak Dekontu Sözü Alındı" : "Credit Promised"}</option>
+                          <option value="RECOVERED">{locale === "tr" ? "Tahsil Edildi" : "Recovered"}</option>
+                          <option value="DISPUTED">{locale === "tr" ? "İtirazlı" : "Disputed"}</option>
+                          <option value="CLOSED">{locale === "tr" ? "Kapatıldı" : "Closed"}</option>
                         </select>
                       ) : (
                         <Badge className="bg-slate-100 text-slate-700 border-slate-200">

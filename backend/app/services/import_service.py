@@ -262,7 +262,7 @@ async def handle_file_upload(
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
     if size_bytes > settings.max_upload_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB} MB.",
         )
 

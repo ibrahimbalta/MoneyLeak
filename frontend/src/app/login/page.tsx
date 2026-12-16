@@ -9,6 +9,7 @@ import { z } from "zod";
 import { Lock, ShieldCheck, ArrowRight, AlertCircle } from "lucide-react";
 import { apiFetch, ApiError, setStoredAccessToken } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/primitives";
 
 const loginSchema = z.object({
@@ -21,6 +22,7 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 export default function LoginPage() {
   const router = useRouter();
   const { refreshSession, pushToast } = useAuth();
+  const { locale } = useI18n();
   const [serverError, setServerError] = useState<string | null>(null);
 
   const {
@@ -112,23 +114,32 @@ export default function LoginPage() {
         </div>
 
         <div className="text-[11px] text-slate-500">
-          © 2026 MoneyLeak Hunter • Enterprise Financial Intelligence Platform (Phase 1)
+          © {new Date().getFullYear()} MoneyLeak Hunter • Enterprise Financial Leakage Intelligence
         </div>
       </div>
 
       {/* Right Sign-in Form */}
       <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-sm p-8">
-          <div className="lg:hidden mb-6">
-            <div className="text-base font-bold text-[#0B192C]">MoneyLeak Hunter</div>
-            <div className="text-xs text-slate-500">Find the money your ERP missed.</div>
+          <div className="flex items-center justify-between mb-4">
+            <div className="lg:hidden">
+              <div className="text-base font-bold text-[#0B192C]">MoneyLeak Hunter</div>
+              <div className="text-xs text-slate-500">
+                {locale === "tr" ? "ERP'nizin kaçırdığı parayı bulun." : "Find the money your ERP missed."}
+              </div>
+            </div>
+            <div className="ml-auto">
+              <LanguageSwitcher />
+            </div>
           </div>
 
           <h2 className="text-xl font-semibold text-slate-900 tracking-tight">
-            Sign in to your workspace
+            {locale === "tr" ? "Çalışma alanınıza giriş yapın" : "Sign in to your workspace"}
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Enter your corporate credentials to access financial leakage audits.
+            {locale === "tr"
+              ? "Finansal kaçak denetimlerine erişmek için kurumsal bilgilerinizi girin."
+              : "Enter your corporate credentials to access financial leakage audits."}
           </p>
 
           {serverError && (

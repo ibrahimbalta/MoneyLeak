@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
 import {
   Badge,
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/primitives";
 
 export default function SuppliersPage() {
+  const { locale, t } = useI18n();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,9 +46,13 @@ export default function SuppliersPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-slate-900 tracking-tight">Suppliers</h1>
+        <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+          {t("sidebar.suppliers")}
+        </h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Vendor master directory enriched with leakage exposure, open findings, and recovery history.
+          {locale === "tr"
+            ? "Kaçak riski, açık bulgular ve tahsilat geçmişiyle zenginleştirilmiş SAP tedarikçi ana veri dizini."
+            : "Vendor master directory enriched with leakage exposure, open findings, and recovery history."}
         </p>
       </div>
 
@@ -58,7 +64,11 @@ export default function SuppliersPage() {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by vendor name or SAP LIFNR…"
+              placeholder={
+                locale === "tr"
+                  ? "Tedarikçi adı veya SAP LIFNR ara…"
+                  : "Search by vendor name or SAP LIFNR…"
+              }
               className="h-8 w-full rounded-md border border-slate-300 pl-8 pr-3 text-xs"
             />
           </div>
@@ -67,7 +77,7 @@ export default function SuppliersPage() {
             onChange={(e) => setCurrency(e.target.value)}
             className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
-            <option value="">All Currencies</option>
+            <option value="">{t("findings.all_currencies")}</option>
             <option value="EUR">EUR</option>
             <option value="USD">USD</option>
             <option value="GBP">GBP</option>
