@@ -164,13 +164,21 @@ def compute_consolidated_summary(
     }
 
 
+def _pdf_safe(text: str) -> str:
+    """Ensure clean rendering with ReportLab built-in Helvetica (avoids missing-glyph boxes for Turkish letters)."""
+    trans = str.maketrans("çÇğĞıİöÖşŞüÜ", "cCgGiIoOsSuU")
+    return (text or "").translate(trans)
+
+
 def generate_executive_audit_pdf(
     db: Session,
     *,
     org: Organization,
     target_currency: str,
     data_scope: str = "all",
+    lang: str = "en",
 ) -> bytes:
+    is_tr = lang.lower() == "tr"
     summary = compute_consolidated_summary(
         db,
         organization_id=org.id,
@@ -178,17 +186,34 @@ def generate_executive_audit_pdf(
         data_scope=data_scope,
     )
 
-    stmt = (
-        select(Finding)
-        .where(Finding.organization_id == org.id)
-        .order_by(desc(Finding.potential_amount))
-        .limit(20)
-    )
+    all_stmt = select(Finding).where(Finding.organization_id == org.id)
     if data_scope == "real":
-        stmt = stmt.where(Finding.is_demo.is_(False))
+        all_stmt = all_stmt.where(Finding.is_demo.is_(False))
     elif data_scope == "demo":
-        stmt = stmt.where(Finding.is_demo.is_(True))
-    top_findings = db.execute(stmt).scalars().all()
+        all_stmt = all_stmt.where(Finding.is_demo.is_(True))
+    all_findings = db.execute(all_stmt).scalars().all()
+    top_findings = sorted(all_findings, key=lambda x: x.potential_amount, reverse=True)[:20]
+
+    cat_agg: dict[str, dict[str, Any]] = defaultdict(lambda: {"count": 0, "potential": Decimal("0.00"), "currency": summary["target_currency"]})
+    sup_agg: dict[str, dict[str, Any]] = defaultdict(lambda: {"name": "", "count": 0, "potential": Decimal("0.00"), "currency": summary["target_currency"]})
+    for f in all_findings:
+        cat_agg[f.finding_type]["count"] += 1
+        cat_agg[f.finding_type]["potential"] += f.potential_amount
+        cat_agg[f.finding_type]["currency"] = f.currency
+        sup_key = f.supplier_id
+        sup_agg[sup_key]["name"] = f.supplier_name or f.supplier_id
+        sup_agg[sup_key]["count"] += 1
+        sup_agg[sup_key]["potential"] += f.potential_amount
+        sup_agg[sup_key]["currency"] = f.currency
+    top_suppliers = sorted(sup_agg.items(), key=lambda kv: kv[1]["potential"], reverse=True)[:10]
+
+    type_labels = {
+        "DUPLICATE_PAYMENT": "Cift Odemeler" if is_tr else "Duplicate Payments",
+        "PRICE_VARIANCE": "Fiyat Sapmalari" if is_tr else "Price Variance",
+        "GR_IR_MISMATCH": "GR/IR Uyumsuzlugu" if is_tr else "GR/IR Mismatch",
+        "MISSING_CREDIT_NOTE": "Eksik Alacak Dekontlari" if is_tr else "Missing Credit Notes",
+        "MISSED_CASH_DISCOUNT": "Kacirilan Iskontolar" if is_tr else "Missed Cash Discounts",
+    }
 
     buf = io.BytesIO()
     doc = SimpleDocTemplate(
@@ -200,25 +225,23 @@ def generate_executive_audit_pdf(
         bottomMargin=16 * mm,
     )
     styles = getSampleStyleSheet()
-    title_style = ParagraphStyle("MLHTitle", parent=styles["Heading1"], fontSize=16, textColor=colors.white, leading=20)
+    title_style = ParagraphStyle("MLHTitle", parent=styles["Heading1"], fontSize=15, textColor=colors.white, leading=19)
     sub_style = ParagraphStyle("MLHSub", parent=styles["Normal"], fontSize=8.5, textColor=colors.HexColor("#CBD5E1"))
-    h2_style = ParagraphStyle("MLHH2", parent=styles["Heading2"], fontSize=11, textColor=NAVY, spaceBefore=10, spaceAfter=6)
+    h2_style = ParagraphStyle("MLHH2", parent=styles["Heading2"], fontSize=10.5, textColor=NAVY, spaceBefore=10, spaceAfter=5)
     body_style = ParagraphStyle("MLHBody", parent=styles["Normal"], fontSize=8.5, textColor=TEXT_DARK, leading=12)
 
     story: list[Any] = []
 
-    # Navy Header Banner
+    banner_title = "MONEYLEAK HUNTER - CFO YONETICI DENETIM RAPORU" if is_tr else "MONEYLEAK HUNTER - CFO EXECUTIVE AUDIT REPORT"
+    banner_meta = (
+        f"<b>{_pdf_safe(org.name)}</b><br/>Tarih: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}<br/>Kapsam: {data_scope.upper()} | Para Birimi: {summary['target_currency']} | Bulgu: {len(all_findings)}"
+        if is_tr
+        else f"<b>{_pdf_safe(org.name)}</b><br/>Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}<br/>Scope: {data_scope.upper()} | Currency: {summary['target_currency']} | Findings: {len(all_findings)}"
+    )
+
     banner = Table(
-        [
-            [
-                Paragraph("MONEYLEAK HUNTER — CFO EXECUTIVE AUDIT REPORT", title_style),
-                Paragraph(
-                    f"<b>{org.name}</b><br/>Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}<br/>Scope: {data_scope.upper()} | Currency: {summary['target_currency']}",
-                    sub_style,
-                ),
-            ]
-        ],
-        colWidths=[112 * mm, 66 * mm],
+        [[Paragraph(banner_title, title_style), Paragraph(banner_meta, sub_style)]],
+        colWidths=[110 * mm, 68 * mm],
     )
     banner.setStyle(
         TableStyle([
@@ -231,28 +254,37 @@ def generate_executive_audit_pdf(
         ])
     )
     story.append(banner)
-    story.append(Spacer(1, 6 * mm))
+    story.append(Spacer(1, 5 * mm))
 
     if summary["has_demo_data"]:
-        story.append(
-            Paragraph(
-                "<b>NOTICE:</b> This report includes clearly tagged DEMO DATA baseline records. Filter to REAL scope for production-only customer figures.",
-                body_style,
-            )
+        notice_txt = (
+            "<b>BILGI:</b> Bu rapor DEMO VERI kayitlarini da icermektedir. Yalnizca gercek SAP verileri icin REAL kapsamini secin."
+            if is_tr
+            else "<b>NOTICE:</b> This report includes clearly tagged DEMO DATA baseline records. Filter to REAL scope for production-only customer figures."
         )
-        story.append(Spacer(1, 4 * mm))
+        story.append(Paragraph(notice_txt, body_style))
+        story.append(Spacer(1, 3 * mm))
 
-    # Consolidated KPIs
-    story.append(Paragraph(f"1. FX-Consolidated Executive Exposure ({summary['target_currency']})", h2_style))
+    sec1_title = (
+        f"1. Konsolide Yonetici Finansal Kacak Ozeti ({summary['target_currency']})"
+        if is_tr
+        else f"1. FX-Consolidated Executive Exposure ({summary['target_currency']})"
+    )
+    story.append(Paragraph(sec1_title, h2_style))
     c = summary["consolidated"]
+    kpi_headers = (
+        ["Potansiyel Kacak", "Dogrulanmis Kacak", "Geri Kazanilabilir", "Tahsil Edilen"]
+        if is_tr
+        else ["Potential Leakage", "Validated Leakage", "Recoverable Amount", "Recovered Amount"]
+    )
     kpi_tbl = Table(
         [
-            ["Potential Leakage", "Validated Leakage", "Recoverable Amount", "Recovered Amount"],
+            kpi_headers,
             [
-                f"{summary['target_currency']} {c['potential']}",
-                f"{summary['target_currency']} {c['validated']}",
-                f"{summary['target_currency']} {c['recoverable']}",
-                f"{summary['target_currency']} {c['recovered']}",
+                f"{summary['target_currency']} {Decimal(c['potential']):,.2f}",
+                f"{summary['target_currency']} {Decimal(c['validated']):,.2f}",
+                f"{summary['target_currency']} {Decimal(c['recoverable']):,.2f}",
+                f"{summary['target_currency']} {Decimal(c['recovered']):,.2f}",
             ],
         ],
         colWidths=[44.5 * mm] * 4,
@@ -264,7 +296,7 @@ def generate_executive_audit_pdf(
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTSIZE", (0, 0), (-1, 0), 8),
             ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 1), (-1, 1), 11),
+            ("FONTSIZE", (0, 1), (-1, 1), 10.5),
             ("TEXTCOLOR", (3, 1), (3, 1), EMERALD),
             ("GRID", (0, 0), (-1, -1), 0.5, SLATE_BORDER),
             ("ALIGN", (0, 0), (-1, -1), "CENTER"),
@@ -273,41 +305,82 @@ def generate_executive_audit_pdf(
         ])
     )
     story.append(kpi_tbl)
-    story.append(Spacer(1, 5 * mm))
+    story.append(Spacer(1, 4 * mm))
 
-    # Audited FX Rates Applied
-    story.append(Paragraph("2. Audited FX Rates Applied", h2_style))
-    fx_rows = [["From", "To", "Rate", "Effective Date", "Source"]]
-    for r in summary["rates_applied"]:
-        fx_rows.append([r["from_currency"], r["to_currency"], r["rate"], r["effective_date"], r["source"]])
-    fx_tbl = Table(fx_rows, colWidths=[22 * mm, 22 * mm, 30 * mm, 32 * mm, 72 * mm])
-    fx_tbl.setStyle(
+    sec2_title = "2. Tespit Motoru Bazinda Kacak Dagilimi" if is_tr else "2. Leakage Breakdown by Detection Engine"
+    story.append(Paragraph(sec2_title, h2_style))
+    cat_rows = [["Tespit Motoru" if is_tr else "Detection Engine", "Bulgu Adedi" if is_tr else "Findings Count", "Toplam Potansiyel" if is_tr else "Total Potential Exposure"]]
+    for k, vals in sorted(cat_agg.items(), key=lambda kv: kv[1]["potential"], reverse=True):
+        cat_rows.append([
+            type_labels.get(k, k),
+            str(vals["count"]),
+            f"{vals['currency']} {vals['potential']:,.2f}",
+        ])
+    cat_tbl = Table(cat_rows, colWidths=[92 * mm, 36 * mm, 50 * mm])
+    cat_tbl.setStyle(
+        TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, -1), 8),
+            ("ALIGN", (1, 1), (2, -1), "RIGHT"),
+            ("GRID", (0, 0), (-1, -1), 0.4, SLATE_BORDER),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SLATE_LIGHT]),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ])
+    )
+    story.append(cat_tbl)
+    story.append(Spacer(1, 4 * mm))
+
+    sec3_title = "3. En Yuksek Riskli Ilk 10 Tedarikci" if is_tr else "3. Top 10 Suppliers by Leakage Exposure"
+    story.append(Paragraph(sec3_title, h2_style))
+    sup_rows = [["Tedarikci ID" if is_tr else "Supplier ID", "Tedarikci Adi" if is_tr else "Supplier Name", "Bulgu" if is_tr else "Findings", "Potansiyel Tutar" if is_tr else "Potential Exposure"]]
+    for sid, sv in top_suppliers:
+        sup_rows.append([
+            _pdf_safe(sid)[:20],
+            _pdf_safe(sv["name"])[:38],
+            str(sv["count"]),
+            f"{sv['currency']} {sv['potential']:,.2f}",
+        ])
+    sup_tbl = Table(sup_rows, colWidths=[34 * mm, 76 * mm, 24 * mm, 44 * mm])
+    sup_tbl.setStyle(
         TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), NAVY),
             ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTSIZE", (0, 0), (-1, -1), 7.5),
+            ("ALIGN", (2, 1), (3, -1), "RIGHT"),
             ("GRID", (0, 0), (-1, -1), 0.4, SLATE_BORDER),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SLATE_LIGHT]),
             ("TOPPADDING", (0, 0), (-1, -1), 4),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ])
     )
-    story.append(fx_tbl)
-    story.append(Spacer(1, 5 * mm))
+    story.append(sup_tbl)
+    story.append(Spacer(1, 4 * mm))
 
-    # Top Findings Table
-    story.append(Paragraph("3. Top Financial Leakage Findings (Original Transaction Currency)", h2_style))
-    f_rows = [["Code", "Type", "Supplier", "Status", "Potential", "Recovered"]]
+    sec4_title = (
+        "4. En Buyuk 20 Finansal Kacak Bulgusu (Orijinal Islem Para Birimi)"
+        if is_tr
+        else "4. Top 20 Financial Leakage Findings (Original Transaction Currency)"
+    )
+    story.append(Paragraph(sec4_title, h2_style))
+    f_rows = [
+        ["Kod", "Kategori", "Tedarikci", "Durum", "Potansiyel", "Tahsil"]
+        if is_tr
+        else ["Code", "Type", "Supplier", "Status", "Potential", "Recovered"]
+    ]
     for f in top_findings:
         f_rows.append([
             f.finding_code,
-            f.finding_type.replace("_", " "),
-            (f.supplier_name or f.supplier_id)[:28],
+            type_labels.get(f.finding_type, f.finding_type.replace("_", " "))[:22],
+            _pdf_safe((f.supplier_name or f.supplier_id))[:26],
             f.finding_status,
             f"{f.currency} {f.potential_amount:,.2f}",
             f"{f.currency} {f.recovered_amount:,.2f}",
         ])
-    f_tbl = Table(f_rows, colWidths=[26 * mm, 33 * mm, 46 * mm, 25 * mm, 24 * mm, 24 * mm])
+    f_tbl = Table(f_rows, colWidths=[26 * mm, 34 * mm, 44 * mm, 26 * mm, 24 * mm, 24 * mm])
     f_tbl.setStyle(
         TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), NAVY),

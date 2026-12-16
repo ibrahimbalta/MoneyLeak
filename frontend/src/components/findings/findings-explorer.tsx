@@ -11,12 +11,12 @@ import {
   SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { ArrowUpDown, Download, Eye, Play, Search } from "lucide-react";
-import { API_BASE_URL, apiFetch, ApiError } from "@/lib/api";
+import { ArrowUpDown, CheckCircle2, Download, Eye, Play, Search } from "lucide-react";
+import { apiDownload, apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n";
 import {
   FINDING_STATUS_META,
-  FINDING_TYPE_LABELS,
   formatDate,
   formatMoney,
   SEVERITY_META,
@@ -48,9 +48,12 @@ export function FindingsExplorer({
 }: FindingsExplorerProps) {
   const searchParams = useSearchParams();
   const { hasPermission, pushToast } = useAuth();
+  const { locale, t, tFindingType, tStatus, tSeverity } = useI18n();
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [runningEngine, setRunningEngine] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [validatingId, setValidatingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
 
@@ -58,6 +61,9 @@ export function FindingsExplorer({
   const [statusFilter, setStatusFilter] = useState("");
   const [severityFilter, setSeverityFilter] = useState("");
   const [currencyFilter, setCurrencyFilter] = useState("");
+
+  const displayTitle = fixedType ? tFindingType(fixedType) : t("findings.title");
+  const displaySubtitle = fixedType ? subtitle : t("findings.subtitle");
 
   const loadFindings = useCallback(async () => {
     setLoading(true);
@@ -82,13 +88,88 @@ export function FindingsExplorer({
     loadFindings();
   }, [loadFindings]);
 
+  const handleQuickValidate = useCallback(
+    async (findingId: string, findingCode: string) => {
+      setValidatingId(findingId);
+      try {
+        const updated = await apiFetch(`/api/v1/findings/${findingId}/status`, {
+          method: "PATCH",
+          body: JSON.stringify({ finding_status: "VALIDATED" }),
+        });
+        setItems((prev) =>
+          prev.map((item) => (item.id === findingId ? { ...item, ...updated } : item))
+        );
+        pushToast({
+          title: locale === "tr" ? `${findingCode} doğrulandı` : `${findingCode} validated`,
+          description:
+            locale === "tr"
+              ? "Bulgu doğrulanmış kaçak tutarına eklendi."
+              : "Finding confirmed and added to Validated Leakage.",
+          variant: "success",
+        });
+      } catch (err) {
+        pushToast({
+          title: locale === "tr" ? "Güncelleme başarısız" : "Update failed",
+          description: err instanceof ApiError ? err.detail : "Error updating finding.",
+          variant: "error",
+        });
+      } finally {
+        setValidatingId(null);
+      }
+    },
+    [locale, pushToast]
+  );
+
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const qs = fixedType ? `?finding_type=${fixedType}` : "";
+      await apiDownload(
+        `/api/v1/findings/export${qs}`,
+        `moneyleak_findings_${fixedType || "all"}.csv`
+      );
+      pushToast({
+        title: locale === "tr" ? "Excel CSV indirildi" : "Excel CSV downloaded",
+        description:
+          locale === "tr"
+            ? "UTF-8 Excel uyumlu bulgu listesi indirildi."
+            : "UTF-8 Excel-ready findings register downloaded.",
+        variant: "success",
+      });
+    } catch (err) {
+      pushToast({
+        title: locale === "tr" ? "Dışa aktarma hatası" : "Export failed",
+        description: err instanceof ApiError ? err.detail : "Unable to download CSV.",
+        variant: "error",
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  // Currency-safe live KPI strip for currently filtered findings
+  const kpiSummary = useMemo(() => {
+    const currencies = Array.from(new Set(items.map((i) => i.currency)));
+    const singleCurrency = currencies.length === 1 ? currencies[0] : null;
+    const potential = singleCurrency
+      ? items.reduce((acc, i) => acc + Number(i.potential_amount || 0), 0)
+      : null;
+    const validated = singleCurrency
+      ? items.reduce((acc, i) => acc + Number(i.validated_amount || 0), 0)
+      : null;
+    const recovered = singleCurrency
+      ? items.reduce((acc, i) => acc + Number(i.recovered_amount || 0), 0)
+      : null;
+    return { count: items.length, singleCurrency, currencies, potential, validated, recovered };
+  }, [items]);
+
   const columns = useMemo<ColumnDef<any>[]>(
     () => [
       {
         accessorKey: "finding_code",
-        header: "Finding ID",
+        header: t("findings.col.id"),
         cell: ({ row }) => (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5" translate="no">
             <Link
               href={`/findings/${row.original.id}`}
               className="font-mono font-semibold text-[#0B192C] hover:underline"
@@ -101,7 +182,7 @@ export function FindingsExplorer({
       },
       {
         accessorKey: "title",
-        header: "Summary & Supplier",
+        header: t("findings.col.summary"),
         cell: ({ row }) => (
           <div className="max-w-md">
             <div className="font-medium text-slate-900 line-clamp-1">
@@ -110,65 +191,65 @@ export function FindingsExplorer({
             <div className="text-[11px] text-slate-500">
               {row.original.supplier_name || row.original.supplier_id} • CC{" "}
               {row.original.company_code}
-              {!fixedType && (
-                <> • {FINDING_TYPE_LABELS[row.original.finding_type] || row.original.finding_type}</>
-              )}
+              {!fixedType && <> • {tFindingType(row.original.finding_type)}</>}
             </div>
           </div>
         ),
       },
       {
         accessorKey: "severity",
-        header: "Severity",
+        header: t("findings.col.severity"),
         cell: ({ row }) => {
           const meta = SEVERITY_META[row.original.severity] || {
             label: row.original.severity,
             className: "bg-slate-100 text-slate-700 border-slate-200",
           };
-          return <Badge className={meta.className}>{meta.label}</Badge>;
+          return <Badge className={meta.className}>{tSeverity(row.original.severity)}</Badge>;
         },
       },
       {
         accessorKey: "finding_status",
-        header: "Status",
+        header: t("findings.col.status"),
         cell: ({ row }) => {
           const meta = FINDING_STATUS_META[row.original.finding_status] || {
             label: row.original.finding_status,
             className: "bg-slate-100 text-slate-700 border-slate-200",
           };
-          return <Badge className={meta.className}>{meta.label}</Badge>;
+          return <Badge className={meta.className}>{tStatus(row.original.finding_status)}</Badge>;
         },
       },
       {
         accessorKey: "potential_amount",
+        sortingFn: (a, b) =>
+          Number(a.original.potential_amount || 0) - Number(b.original.potential_amount || 0),
         header: ({ column }) => (
           <button
             type="button"
             className="inline-flex items-center gap-1 font-semibold"
             onClick={() => column.toggleSorting(column.getIsSorted() === "asc")}
           >
-            Potential
+            {t("findings.col.potential")}
             <ArrowUpDown className="h-3 w-3" />
           </button>
         ),
         cell: ({ row }) => (
-          <span className="font-semibold tabular-nums text-slate-900">
+          <span className="font-semibold tabular-nums text-slate-900" translate="no">
             {formatMoney(row.original.potential_amount, row.original.currency)}
           </span>
         ),
       },
       {
         accessorKey: "recovered_amount",
-        header: "Recovered",
+        header: t("findings.col.recovered"),
         cell: ({ row }) => (
-          <span className="font-semibold tabular-nums text-emerald-700">
+          <span className="font-semibold tabular-nums text-emerald-700" translate="no">
             {formatMoney(row.original.recovered_amount, row.original.currency)}
           </span>
         ),
       },
       {
         accessorKey: "detected_at",
-        header: "Detected",
+        header: t("findings.col.detected"),
         cell: ({ row }) => (
           <span className="text-slate-600">{formatDate(row.original.detected_at)}</span>
         ),
@@ -177,16 +258,32 @@ export function FindingsExplorer({
         id: "actions",
         header: "",
         cell: ({ row }) => (
-          <Link href={`/findings/${row.original.id}`}>
-            <Button variant="outline" size="sm">
-              <Eye className="h-3.5 w-3.5" />
-              Evidence
-            </Button>
-          </Link>
+          <div className="flex items-center justify-end gap-1.5">
+            {row.original.finding_status === "POTENTIAL" && hasPermission("findings:manage") && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+                disabled={validatingId === row.original.id}
+                onClick={() =>
+                  handleQuickValidate(row.original.id, row.original.finding_code)
+                }
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {t("findings.quick_validate")}
+              </Button>
+            )}
+            <Link href={`/findings/${row.original.id}`}>
+              <Button variant="outline" size="sm">
+                <Eye className="h-3.5 w-3.5" />
+                {t("findings.evidence")}
+              </Button>
+            </Link>
+          </div>
         ),
       },
     ],
-    [fixedType]
+    [fixedType, hasPermission, handleQuickValidate, t, tFindingType, tSeverity, tStatus, validatingId]
   );
 
   const table = useReactTable({
@@ -202,8 +299,8 @@ export function FindingsExplorer({
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">{title}</h1>
-          <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+          <h1 className="text-xl font-bold text-slate-900 tracking-tight">{displayTitle}</h1>
+          <p className="text-xs text-slate-500 mt-0.5">{displaySubtitle}</p>
         </div>
         <div className="flex items-center gap-2">
           {fixedType && hasPermission("findings:manage") && (
@@ -216,20 +313,20 @@ export function FindingsExplorer({
                   const res = await apiFetch("/api/v1/analysis-runs", {
                     method: "POST",
                     body: JSON.stringify({
-                      name: `${title} Targeted Scan`,
+                      name: `${displayTitle} Targeted Scan`,
                       data_scope: "all",
                       engines: [fixedType],
                     }),
                   });
                   pushToast({
-                    title: `${title} scan completed`,
-                    description: `Scanned ${res.records_scanned} records, ${res.findings_generated} new finding(s).`,
+                    title: `${displayTitle} — ${locale === "tr" ? "tarama tamamlandı" : "scan completed"}`,
+                    description: `${res.records_scanned} ${locale === "tr" ? "kayıt tarandı" : "records scanned"}, ${res.findings_generated} ${locale === "tr" ? "yeni bulgu" : "new finding(s)"}.`,
                     variant: "success",
                   });
                   await loadFindings();
                 } catch (err) {
                   pushToast({
-                    title: "Scan failed",
+                    title: locale === "tr" ? "Tarama başarısız" : "Scan failed",
                     description: err instanceof ApiError ? err.detail : "Error running engine.",
                     variant: "error",
                   });
@@ -239,43 +336,100 @@ export function FindingsExplorer({
               }}
             >
               <Play className="h-3.5 w-3.5" />
-              {runningEngine ? "Scanning…" : `Run ${title} Engine`}
+              {runningEngine
+                ? locale === "tr"
+                  ? "Taranıyor…"
+                  : "Scanning…"
+                : `${t("findings.run_engine")}`}
             </Button>
           )}
           {hasPermission("reports:export") && (
-            <a
-              href={`${API_BASE_URL}/api/v1/findings/export${
-                fixedType ? `?finding_type=${fixedType}` : ""
-              }`}
-              download
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exporting}
+              onClick={handleExportCsv}
             >
-              <Button variant="outline" size="sm">
-                <Download className="h-3.5 w-3.5" />
-                Export CSV
-              </Button>
-            </a>
+              <Download className="h-3.5 w-3.5" />
+              {exporting ? "…" : t("findings.export_csv")}
+            </Button>
           )}
         </div>
       </div>
+
+      {/* Live Summary KPI Strip */}
+      {!loading && items.length > 0 && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Card>
+            <CardContent className="p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                {t("findings.summary_count")}
+              </div>
+              <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums">
+                {kpiSummary.count.toLocaleString()}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                {t("findings.summary_potential")}
+              </div>
+              <div className="text-lg font-bold text-slate-900 mt-0.5 tabular-nums" translate="no">
+                {kpiSummary.singleCurrency && kpiSummary.potential !== null
+                  ? formatMoney(kpiSummary.potential, kpiSummary.singleCurrency)
+                  : locale === "tr"
+                  ? "Para birimi seçin"
+                  : "Select currency"}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                {t("findings.summary_validated")}
+              </div>
+              <div className="text-lg font-bold text-emerald-700 mt-0.5 tabular-nums" translate="no">
+                {kpiSummary.singleCurrency && kpiSummary.validated !== null
+                  ? formatMoney(kpiSummary.validated, kpiSummary.singleCurrency)
+                  : "—"}
+              </div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">
+                {t("findings.summary_recovered")}
+              </div>
+              <div className="text-lg font-bold text-emerald-800 mt-0.5 tabular-nums" translate="no">
+                {kpiSummary.singleCurrency && kpiSummary.recovered !== null
+                  ? formatMoney(kpiSummary.recovered, kpiSummary.singleCurrency)
+                  : "—"}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {phase2Capabilities && phase2Description && (
         <Card className="border-emerald-200/80 bg-emerald-50/30">
           <CardContent className="py-3 px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <div>
               <span className="font-semibold text-emerald-950">
-                Phase 2 Detection Engine Active:
+                {locale === "tr" ? "Tespit Motoru Aktif:" : "Detection Engine Active:"}
               </span>{" "}
               <span className="text-emerald-900">
-                Automated rules for {title} are enabled. Click{" "}
-                <strong>Run {title} Engine</strong> above or configure thresholds in{" "}
+                {locale === "tr"
+                  ? `${displayTitle} kuralları aktif. Yukarıdaki "${t("findings.run_engine")}" butonuyla tarama yapabilir veya `
+                  : `Automated rules for ${displayTitle} are enabled. Click "${t("findings.run_engine")}" above or configure thresholds in `}
                 <Link href="/admin/system" className="underline font-medium">
-                  System Settings
+                  {t("sidebar.system")}
                 </Link>
-                .
+                {locale === "tr" ? " ekranından eşikleri düzenleyebilirsiniz." : "."}
               </span>
             </div>
             <Badge className="bg-emerald-100 text-emerald-900 border-emerald-300 shrink-0">
-              ENGINE ACTIVE
+              {locale === "tr" ? "MOTOR AKTİF" : "ENGINE ACTIVE"}
             </Badge>
           </CardContent>
         </Card>
@@ -289,7 +443,7 @@ export function FindingsExplorer({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter by finding code, title, or supplier…"
+              placeholder={t("findings.search_placeholder")}
               className="h-8 w-full rounded-md border border-slate-300 pl-8 pr-3 text-xs"
             />
           </div>
@@ -298,32 +452,32 @@ export function FindingsExplorer({
             onChange={(e) => setStatusFilter(e.target.value)}
             className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
-            <option value="">All Statuses</option>
-            <option value="POTENTIAL">Potential</option>
-            <option value="UNDER_REVIEW">Under Review</option>
-            <option value="VALIDATED">Validated</option>
-            <option value="RECOVERY_REQUESTED">Recovery Requested</option>
-            <option value="RECOVERED">Recovered</option>
-            <option value="REJECTED">Rejected</option>
-            <option value="CLOSED">Closed</option>
+            <option value="">{t("findings.all_statuses")}</option>
+            <option value="POTENTIAL">{tStatus("POTENTIAL")}</option>
+            <option value="UNDER_REVIEW">{tStatus("UNDER_REVIEW")}</option>
+            <option value="VALIDATED">{tStatus("VALIDATED")}</option>
+            <option value="RECOVERY_REQUESTED">{tStatus("RECOVERY_REQUESTED")}</option>
+            <option value="RECOVERED">{tStatus("RECOVERED")}</option>
+            <option value="REJECTED">{tStatus("REJECTED")}</option>
+            <option value="CLOSED">{tStatus("CLOSED")}</option>
           </select>
           <select
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value)}
             className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
-            <option value="">All Severities</option>
-            <option value="CRITICAL">Critical</option>
-            <option value="HIGH">High</option>
-            <option value="MEDIUM">Medium</option>
-            <option value="LOW">Low</option>
+            <option value="">{t("findings.all_severities")}</option>
+            <option value="CRITICAL">{tSeverity("CRITICAL")}</option>
+            <option value="HIGH">{tSeverity("HIGH")}</option>
+            <option value="MEDIUM">{tSeverity("MEDIUM")}</option>
+            <option value="LOW">{tSeverity("LOW")}</option>
           </select>
           <select
             value={currencyFilter}
             onChange={(e) => setCurrencyFilter(e.target.value)}
             className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
-            <option value="">All Currencies</option>
+            <option value="">{t("findings.all_currencies")}</option>
             <option value="EUR">EUR</option>
             <option value="USD">USD</option>
             <option value="GBP">GBP</option>
@@ -335,11 +489,21 @@ export function FindingsExplorer({
 
       <Card>
         {loading ? (
-          <div className="p-6 text-xs text-slate-500">Loading findings…</div>
+          <div className="p-6 text-xs text-slate-500">
+            {locale === "tr" ? "Bulgular yükleniyor…" : "Loading findings…"}
+          </div>
         ) : items.length === 0 ? (
           <EmptyState
-            title="No findings match your criteria"
-            description="Adjust your filters or load the demo dataset on the Dashboard to inspect sample audit findings."
+            title={
+              locale === "tr"
+                ? "Kriterlere uygun bulgu bulunamadı"
+                : "No findings match your criteria"
+            }
+            description={
+              locale === "tr"
+                ? "Filtrelerinizi değiştirin veya SAP verisi yükleyip analiz çalıştırın."
+                : "Adjust your filters or import SAP data and run an analysis."
+            }
           />
         ) : (
           <div className="overflow-x-auto">

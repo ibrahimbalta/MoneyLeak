@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { API_BASE_URL, apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n";
 import {
   Badge,
   Button,
@@ -36,6 +37,7 @@ const STEPS = [
 
 export default function DataImportsPage() {
   const { hasPermission, pushToast } = useAuth();
+  const { t } = useI18n();
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("suppliers");
   const [sapSystem, setSapSystem] = useState<string>("SAP_S4HANA");
@@ -256,23 +258,21 @@ export default function DataImportsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            SAP Data Import Center
+            {t("imports.title")}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Secure, read-only CSV & XLSX ingestion pipeline with column mapping, row-level validation, and full source provenance.
-          </p>
+          <p className="text-xs text-slate-500 mt-0.5">{t("imports.subtitle")}</p>
         </div>
         <div className="flex items-center gap-2">
           <Link href="/imports/history">
             <Button variant="outline" size="sm">
               <History className="h-3.5 w-3.5" />
-              Import History
+              {t("imports.history")}
             </Button>
           </Link>
           <Link href="/imports/mapping">
             <Button variant="outline" size="sm">
               <FileSpreadsheet className="h-3.5 w-3.5" />
-              Saved Mappings
+              {t("imports.mappings")}
             </Button>
           </Link>
         </div>
@@ -288,17 +288,15 @@ export default function DataImportsPage() {
               </div>
               <div>
                 <CardTitle className="text-sm font-semibold text-slate-900">
-                  Smart Auto-Import (Multi-File) — Zero Manual Mapping
+                  {t("imports.smart_title")}
                 </CardTitle>
-                <p className="text-xs text-slate-500">
-                  Select 1 or multiple CSV/XLSX files at once. MoneyLeak Hunter automatically detects each SAP category, maps columns, validates, and imports all valid rows.
-                </p>
+                <p className="text-xs text-slate-500">{t("imports.smart_sub")}</p>
               </div>
             </div>
             {smartResults.some((r) => r.status === "done") && !smartRunning && (
               <Link href="/analysis-runs">
                 <Button size="sm" className="bg-emerald-700 hover:bg-emerald-800 text-white">
-                  Run Leakage Analysis
+                  {t("imports.smart_run_analysis")}
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </Link>
@@ -311,8 +309,8 @@ export default function DataImportsPage() {
               <Upload className="h-4 w-4 text-slate-500" />
               <span className="font-medium text-slate-800">
                 {smartFiles.length > 0
-                  ? `${smartFiles.length} file(s) selected — click to change`
-                  : "Select 1 or multiple SAP CSV / XLSX files (e.g. all 9 files at once)"}
+                  ? `${smartFiles.length} ${t("imports.smart_selected")}`
+                  : t("imports.smart_drop")}
               </span>
               <input
                 type="file"
@@ -331,12 +329,12 @@ export default function DataImportsPage() {
               {smartRunning ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Importing...
+                  {t("imports.smart_running")}
                 </>
               ) : (
                 <>
                   <ShieldCheck className="h-4 w-4" />
-                  Auto-Detect &amp; Import All
+                  {t("imports.smart_btn")}
                 </>
               )}
             </Button>
@@ -347,10 +345,10 @@ export default function DataImportsPage() {
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                   <tr>
-                    <th className="px-3 py-2 text-left font-medium">File</th>
-                    <th className="px-3 py-2 text-left font-medium">Detected Category</th>
-                    <th className="px-3 py-2 text-right font-medium">Imported / Total</th>
-                    <th className="px-3 py-2 text-right font-medium">Status</th>
+                    <th className="px-3 py-2 text-left font-medium">{t("imports.col.file")}</th>
+                    <th className="px-3 py-2 text-left font-medium">{t("imports.col.category")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("imports.col.rows")}</th>
+                    <th className="px-3 py-2 text-right font-medium">{t("imports.col.status")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">

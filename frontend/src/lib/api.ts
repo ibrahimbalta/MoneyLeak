@@ -77,6 +77,42 @@ export async function apiFetch<T = any>(
   return (await res.text()) as unknown as T;
 }
 
+export async function apiDownload(path: string, fallbackFilename: string): Promise<void> {
+  const url = path.startsWith("http") ? path : `${API_BASE_URL}${path}`;
+  const headers: Record<string, string> = {};
+  const token = getStoredAccessToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  const res = await fetch(url, {
+    method: "GET",
+    headers,
+    credentials: "include",
+  });
+  if (!res.ok) {
+    let detail = `Download failed (${res.status})`;
+    try {
+      const errBody = await res.json();
+      detail = errBody.detail || errBody.message || detail;
+    } catch {
+      // ignore
+    }
+    throw new ApiError(res.status, detail);
+  }
+  const blob = await res.blob();
+  const disp = res.headers.get("content-disposition") || "";
+  const match = disp.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || fallbackFilename;
+  const blobUrl = window.URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(blobUrl);
+}
+
 export interface AuthSessionData {
   user: {
     id: string;

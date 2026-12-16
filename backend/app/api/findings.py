@@ -127,7 +127,7 @@ def list_findings(
     stmt = (
         select(Finding)
         .where(Finding.organization_id == ctx.organization_id)
-        .order_by(desc(Finding.detected_at), desc(Finding.created_at))
+        .order_by(desc(Finding.potential_amount), desc(Finding.detected_at))
     )
     if data_scope == "real":
         stmt = stmt.where(Finding.is_demo.is_(False))
@@ -167,24 +167,27 @@ def export_findings_csv(
     ctx: AuthContext = Depends(require_permission("reports:export")),
     db: Session = Depends(get_db),
 ):
-    stmt = select(Finding).where(Finding.organization_id == ctx.organization_id).order_by(desc(Finding.created_at))
+    stmt = select(Finding).where(Finding.organization_id == ctx.organization_id).order_by(desc(Finding.potential_amount))
     if finding_type:
         stmt = stmt.where(Finding.finding_type == finding_type)
     rows = db.execute(stmt).scalars().all()
 
     buf = io.StringIO()
+    buf.write("\ufeff")  # UTF-8 BOM so Microsoft Excel renders Turkish/UTF-8 characters cleanly
     writer = csv.writer(buf)
     writer.writerow([
-        "finding_code", "finding_type", "severity", "finding_status", "supplier_id",
+        "finding_code", "finding_type", "title", "severity", "finding_status", "supplier_id",
         "supplier_name", "company_code", "currency", "potential_amount", "validated_amount",
-        "recoverable_amount", "recovered_amount", "confidence_score", "detection_rule", "is_demo",
+        "recoverable_amount", "recovered_amount", "confidence_score", "detection_rule",
+        "source_documents", "is_demo",
     ])
     for f in rows:
         writer.writerow([
-            f.finding_code, f.finding_type, f.severity, f.finding_status, f.supplier_id,
-            f.supplier_name or "", f.company_code, f.currency, str(f.potential_amount),
-            str(f.validated_amount), str(f.recoverable_amount), str(f.recovered_amount),
-            str(f.confidence_score), f.detection_rule, str(f.is_demo),
+            f.finding_code, f.finding_type, f.title, f.severity, f.finding_status, f.supplier_id,
+            f.supplier_name or "", f.company_code, f.currency, str(f.potential_amount.quantize(Decimal("0.01"))),
+            str(f.validated_amount.quantize(Decimal("0.01"))), str(f.recoverable_amount.quantize(Decimal("0.01"))),
+            str(f.recovered_amount.quantize(Decimal("0.01"))), str(f.confidence_score), f.detection_rule,
+            " | ".join(f.source_document_references or []), str(f.is_demo),
         ])
 
     log_audit_event(
@@ -244,10 +247,16 @@ def update_finding_status(
     finding.finding_status = payload.finding_status
     if payload.validated_amount is not None:
         finding.validated_amount = payload.validated_amount
+    elif finding.finding_status in ("VALIDATED", "RECOVERY_REQUESTED", "RECOVERED") and finding.validated_amount == Decimal("0"):
+        finding.validated_amount = finding.potential_amount
     if payload.recoverable_amount is not None:
         finding.recoverable_amount = payload.recoverable_amount
+    elif finding.finding_status in ("VALIDATED", "RECOVERY_REQUESTED") and finding.recoverable_amount == Decimal("0"):
+        finding.recoverable_amount = finding.potential_amount
     if payload.recovered_amount is not None:
         finding.recovered_amount = payload.recovered_amount
+    elif finding.finding_status == "RECOVERED" and finding.recovered_amount == Decimal("0"):
+        finding.recovered_amount = finding.validated_amount or finding.potential_amount
 
     # Guardrail: Never allow potential finding to be falsely recorded as recovered without status
     if finding.finding_status == "POTENTIAL":

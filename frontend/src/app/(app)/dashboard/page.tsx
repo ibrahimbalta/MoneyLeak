@@ -28,6 +28,7 @@ import {
 } from "recharts";
 import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n";
 import {
   FINDING_TYPE_LABELS,
   formatDateTime,
@@ -48,6 +49,7 @@ import {
 
 export default function DashboardPage() {
   const { hasPermission, pushToast, refreshSession } = useAuth();
+  const { locale, t, tFindingType, tStatus } = useI18n();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -118,20 +120,24 @@ export default function DashboardPage() {
         <div>
           <div className="flex items-center gap-2.5">
             <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-              Executive Financial Leakage Overview
+              {t("dash.title")}
             </h1>
             {data?.has_demo_data && <DemoBadge />}
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Database-driven audit metrics scoped strictly by currency. Never aggregates unconverted multi-currency totals.
-          </p>
+          <p className="text-xs text-slate-500 mt-0.5">{t("dash.subtitle")}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/imports">
             <Button variant="primary" size="sm">
               <Upload className="h-3.5 w-3.5" />
-              Import SAP Data
+              {t("dash.import_btn")}
+            </Button>
+          </Link>
+          <Link href="/analysis-runs">
+            <Button variant="outline" size="sm">
+              <TrendingUp className="h-3.5 w-3.5" />
+              {t("dash.run_analysis_btn")}
             </Button>
           </Link>
           {hasPermission("demo:manage") && (
@@ -143,7 +149,7 @@ export default function DashboardPage() {
                 onClick={() => handleDemoAction("load")}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${demoBusy ? "animate-spin" : ""}`} />
-                Reset / Load Demo Data
+                {t("dash.demo_reset")}
               </Button>
               {data?.has_demo_data && (
                 <Button
@@ -153,7 +159,7 @@ export default function DashboardPage() {
                   onClick={() => handleDemoAction("reset")}
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Clear Demo
+                  {locale === "tr" ? "Demoyu Temizle" : "Clear Demo"}
                 </Button>
               )}
             </>
@@ -180,7 +186,7 @@ export default function DashboardPage() {
         <CardContent className="py-3.5 px-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 mb-3">
             <Filter className="h-3.5 w-3.5 text-slate-500" />
-            Audit Scope & Filters
+            {t("dash.filters_title")}
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
             <select
@@ -189,9 +195,9 @@ export default function DashboardPage() {
               onChange={(e) => setFilters((f) => ({ ...f, data_scope: e.target.value }))}
               className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800"
             >
-              <option value="all">Scope: All Data</option>
-              <option value="real">Real Imported Only</option>
-              <option value="demo">Demo Data Only</option>
+              <option value="all">{t("dash.scope_all")}</option>
+              <option value="real">{t("dash.scope_real")}</option>
+              <option value="demo">{t("dash.scope_demo")}</option>
             </select>
 
             <select
@@ -200,7 +206,7 @@ export default function DashboardPage() {
               onChange={(e) => setFilters((f) => ({ ...f, currency: e.target.value }))}
               className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800"
             >
-              <option value="">Currency ({data?.active_currency || "EUR"})</option>
+              <option value="">{t("dash.currency")} ({data?.active_currency || "EUR"})</option>
               {(data?.available_currencies || ["EUR", "USD", "GBP"]).map((c: string) => (
                 <option key={c} value={c}>
                   {c}
@@ -214,7 +220,7 @@ export default function DashboardPage() {
               onChange={(e) => setFilters((f) => ({ ...f, company_code: e.target.value }))}
               className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800"
             >
-              <option value="">All Company Codes</option>
+              <option value="">{t("dash.all_company_codes")}</option>
               {(data?.filter_options?.company_codes || []).map((cc: any) => (
                 <option key={cc.code} value={cc.code}>
                   {cc.code} — {cc.name}
@@ -228,7 +234,7 @@ export default function DashboardPage() {
               onChange={(e) => setFilters((f) => ({ ...f, plant: e.target.value }))}
               className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800"
             >
-              <option value="">All Plants</option>
+              <option value="">{t("dash.all_plants")}</option>
               {(data?.filter_options?.plants || []).map((p: any) => (
                 <option key={p.code} value={p.code}>
                   {p.code} — {p.name}
@@ -242,7 +248,7 @@ export default function DashboardPage() {
               onChange={(e) => setFilters((f) => ({ ...f, supplier_id: e.target.value }))}
               className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800"
             >
-              <option value="">All Suppliers</option>
+              <option value="">{t("dash.all_suppliers")}</option>
               {(data?.filter_options?.suppliers || []).map((s: any) => (
                 <option key={s.supplier_id} value={s.supplier_id}>
                   {s.supplier_id} — {s.supplier_name}
@@ -256,10 +262,10 @@ export default function DashboardPage() {
               onChange={(e) => setFilters((f) => ({ ...f, finding_type: e.target.value }))}
               className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800"
             >
-              <option value="">All Categories</option>
-              {Object.entries(FINDING_TYPE_LABELS).map(([k, label]) => (
+              <option value="">{t("dash.all_categories")}</option>
+              {Object.keys(FINDING_TYPE_LABELS).map((k) => (
                 <option key={k} value={k}>
-                  {label}
+                  {tFindingType(k)}
                 </option>
               ))}
             </select>
@@ -270,14 +276,14 @@ export default function DashboardPage() {
               onChange={(e) => setFilters((f) => ({ ...f, finding_status: e.target.value }))}
               className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-800"
             >
-              <option value="">All Statuses</option>
-              <option value="POTENTIAL">Potential</option>
-              <option value="UNDER_REVIEW">Under Review</option>
-              <option value="VALIDATED">Validated</option>
-              <option value="RECOVERY_REQUESTED">Recovery Requested</option>
-              <option value="RECOVERED">Recovered</option>
-              <option value="REJECTED">Rejected</option>
-              <option value="CLOSED">Closed</option>
+              <option value="">{t("dash.all_statuses")}</option>
+              <option value="POTENTIAL">{tStatus("POTENTIAL")}</option>
+              <option value="UNDER_REVIEW">{tStatus("UNDER_REVIEW")}</option>
+              <option value="VALIDATED">{tStatus("VALIDATED")}</option>
+              <option value="RECOVERY_REQUESTED">{tStatus("RECOVERY_REQUESTED")}</option>
+              <option value="RECOVERED">{tStatus("RECOVERED")}</option>
+              <option value="REJECTED">{tStatus("REJECTED")}</option>
+              <option value="CLOSED">{tStatus("CLOSED")}</option>
             </select>
 
             <Button
@@ -298,7 +304,7 @@ export default function DashboardPage() {
                 })
               }
             >
-              Reset Filters
+              {t("dash.reset_filters")}
             </Button>
           </div>
         </CardContent>
@@ -319,14 +325,14 @@ export default function DashboardPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Potential Leakage</span>
+                  <span>{t("dash.kpi.potential")}</span>
                   <DollarSign className="h-4 w-4 text-amber-600" />
                 </div>
-                <div className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
+                <div className="text-xl font-bold text-slate-900 mt-2 tabular-nums" translate="no">
                   {formatMoney(data.kpis.total_potential_leakage, data.kpis.currency)}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-1">
-                  Currency: {data.kpis.currency}
+                <div className="text-[11px] text-slate-500 mt-1" translate="no">
+                  {t("dash.currency")}: {data.kpis.currency}
                 </div>
               </CardContent>
             </Card>
@@ -334,14 +340,14 @@ export default function DashboardPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Validated Leakage</span>
+                  <span>{t("dash.kpi.validated")}</span>
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 </div>
-                <div className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
+                <div className="text-xl font-bold text-slate-900 mt-2 tabular-nums" translate="no">
                   {formatMoney(data.kpis.validated_leakage, data.kpis.currency)}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  Audit-confirmed exposure
+                  {t("dash.kpi.validated_sub")}
                 </div>
               </CardContent>
             </Card>
@@ -349,14 +355,14 @@ export default function DashboardPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Recoverable Amount</span>
+                  <span>{t("dash.kpi.recoverable")}</span>
                   <TrendingUp className="h-4 w-4 text-indigo-600" />
                 </div>
-                <div className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
+                <div className="text-xl font-bold text-slate-900 mt-2 tabular-nums" translate="no">
                   {formatMoney(data.kpis.recoverable_amount, data.kpis.currency)}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  Active claimable value
+                  {t("dash.kpi.recoverable_sub")}
                 </div>
               </CardContent>
             </Card>
@@ -364,14 +370,14 @@ export default function DashboardPage() {
             <Card className="border-emerald-200/80 bg-emerald-50/20">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs text-emerald-800 font-medium">
-                  <span>Recovered Amount</span>
+                  <span>{t("dash.kpi.recovered")}</span>
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 </div>
-                <div className="text-xl font-bold text-emerald-800 mt-2 tabular-nums">
+                <div className="text-xl font-bold text-emerald-800 mt-2 tabular-nums" translate="no">
                   {formatMoney(data.kpis.recovered_amount, data.kpis.currency)}
                 </div>
                 <div className="text-[11px] text-emerald-700 mt-1">
-                  Realized cash / credits
+                  {t("dash.kpi.recovered_sub")}
                 </div>
               </CardContent>
             </Card>
@@ -379,14 +385,16 @@ export default function DashboardPage() {
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs text-slate-500">
-                  <span>Open Findings</span>
+                  <span>{t("dash.kpi.open")}</span>
                   <AlertOctagon className="h-4 w-4 text-amber-600" />
                 </div>
                 <div className="text-xl font-bold text-slate-900 mt-2 tabular-nums">
-                  {data.kpis.open_findings}
+                  {data.kpis.open_findings.toLocaleString()}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-1">
-                  of {data.kpis.total_findings} total findings
+                  {locale === "tr"
+                    ? `Toplam ${data.kpis.total_findings.toLocaleString()} bulgudan`
+                    : `of ${data.kpis.total_findings.toLocaleString()} total findings`}
                 </div>
               </CardContent>
             </Card>
@@ -394,14 +402,14 @@ export default function DashboardPage() {
             <Card className="border-red-200/80 bg-red-50/20">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs text-red-800 font-medium">
-                  <span>Critical Findings</span>
+                  <span>{t("dash.kpi.critical")}</span>
                   <ShieldAlert className="h-4 w-4 text-red-600" />
                 </div>
                 <div className="text-xl font-bold text-red-700 mt-2 tabular-nums">
-                  {data.kpis.critical_findings}
+                  {data.kpis.critical_findings.toLocaleString()}
                 </div>
                 <div className="text-[11px] text-red-700 mt-1">
-                  Immediate AP attention
+                  {t("dash.kpi.critical_sub")}
                 </div>
               </CardContent>
             </Card>
@@ -450,9 +458,9 @@ export default function DashboardPage() {
             <Card className="lg:col-span-7">
               <CardHeader className="flex flex-row items-center justify-between">
                 <div>
-                  <CardTitle>Monthly Leakage vs. Recovery Trend ({data.active_currency})</CardTitle>
+                  <CardTitle>{t("dash.trends_title")} ({data.active_currency})</CardTitle>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Detected potential exposure compared against realized recoveries
+                    {t("dash.trends_sub")}
                   </p>
                 </div>
                 {data.has_demo_data && <DemoBadge />}

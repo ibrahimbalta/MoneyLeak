@@ -132,6 +132,7 @@ def download_executive_audit_pdf(
     request: Request,
     target_currency: str = Query("EUR", min_length=3, max_length=3),
     data_scope: str = Query("all", pattern="^(all|real|demo)$"),
+    lang: str = Query("en", pattern="^(en|tr)$"),
     ctx: AuthContext = Depends(require_permission("reports:export")),
     db: Session = Depends(get_db),
 ):
@@ -140,6 +141,7 @@ def download_executive_audit_pdf(
         org=ctx.organization,
         target_currency=target_currency,
         data_scope=data_scope,
+        lang=lang,
     )
     log_audit_event(
         db,
@@ -148,14 +150,14 @@ def download_executive_audit_pdf(
         action="REPORT_EXPORT_EXECUTIVE_PDF",
         resource_type="report",
         ip_address=get_client_ip(request),
-        metadata={"target_currency": target_currency.upper(), "data_scope": data_scope},
+        metadata={"target_currency": target_currency.upper(), "data_scope": data_scope, "lang": lang},
     )
     db.commit()
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="moneyleak_executive_audit_{target_currency.upper()}.pdf"'
+            "Content-Disposition": f'attachment; filename="moneyleak_executive_audit_{target_currency.upper()}_{lang}.pdf"'
         },
     )
 

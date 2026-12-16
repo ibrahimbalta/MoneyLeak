@@ -2,8 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, FileText, Globe, Plus } from "lucide-react";
-import { API_BASE_URL, apiFetch, ApiError } from "@/lib/api";
+import { apiDownload, apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { useI18n } from "@/lib/i18n";
 import { formatMoney } from "@/lib/format";
 import {
   Badge,
@@ -17,10 +18,32 @@ import {
 
 export default function ReportsPage() {
   const { hasPermission, pushToast } = useAuth();
+  const { locale, t } = useI18n();
   const [targetCurrency, setTargetCurrency] = useState("EUR");
   const [dataScope, setDataScope] = useState("all");
   const [consolidated, setConsolidated] = useState<any>(null);
   const [fxRates, setFxRates] = useState<any[]>([]);
+  const [downloading, setDownloading] = useState<string | null>(null);
+
+  const handleDownload = async (key: string, path: string, filename: string) => {
+    setDownloading(key);
+    try {
+      await apiDownload(path, filename);
+      pushToast({
+        title: locale === "tr" ? "Rapor indirildi" : "Report downloaded",
+        description: filename,
+        variant: "success",
+      });
+    } catch (err) {
+      pushToast({
+        title: locale === "tr" ? "İndirme başarısız" : "Download failed",
+        description: err instanceof ApiError ? err.detail : "Error downloading report.",
+        variant: "error",
+      });
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const [fxForm, setFxForm] = useState({
     from_currency: "USD",
@@ -83,11 +106,9 @@ export default function ReportsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            Executive & Audit Reports
+            {t("reports.title")}
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            FX-consolidated CFO board reporting, downloadable PDF audit packs, and audited CSV ledgers.
-          </p>
+          <p className="text-xs text-slate-500 mt-0.5">{t("reports.subtitle")}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -97,9 +118,9 @@ export default function ReportsPage() {
             onChange={(e) => setTargetCurrency(e.target.value)}
             className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
-            <option value="EUR">Consolidate in EUR</option>
-            <option value="USD">Consolidate in USD</option>
-            <option value="GBP">Consolidate in GBP</option>
+            <option value="EUR">{t("reports.consolidate_in")}: EUR</option>
+            <option value="USD">{t("reports.consolidate_in")}: USD</option>
+            <option value="GBP">{t("reports.consolidate_in")}: GBP</option>
           </select>
           <select
             aria-label="Report Data Scope"
@@ -107,9 +128,9 @@ export default function ReportsPage() {
             onChange={(e) => setDataScope(e.target.value)}
             className="h-8 rounded-md border border-slate-300 bg-white px-2.5 text-xs"
           >
-            <option value="all">Scope: All Data</option>
-            <option value="real">Real Imported Only</option>
-            <option value="demo">Demo Data Only</option>
+            <option value="all">{t("dash.scope_all")}</option>
+            <option value="real">{t("dash.scope_real")}</option>
+            <option value="demo">{t("dash.scope_demo")}</option>
           </select>
         </div>
       </div>
@@ -120,27 +141,46 @@ export default function ReportsPage() {
           <CardHeader className="flex flex-row items-center justify-between">
             <div className="flex items-center gap-2">
               <FileText className="h-4 w-4 text-[#0B192C]" />
-              <CardTitle>CFO Executive Audit Summary (PDF)</CardTitle>
+              <CardTitle>{t("reports.pdf_title")}</CardTitle>
             </div>
             <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200">
-              Board-Ready
+              {locale === "tr" ? "Yönetim Kurulu Hazır" : "Board-Ready"}
             </Badge>
           </CardHeader>
           <CardContent className="text-xs space-y-3">
-            <p className="text-slate-600 leading-relaxed">
-              Generates an institutional PDF audit report containing FX-consolidated exposure in{" "}
-              <strong>{targetCurrency}</strong>, the exact audited exchange rates applied, and top findings in original transaction currencies.
-            </p>
+            <p className="text-slate-600 leading-relaxed">{t("reports.pdf_desc")}</p>
             {hasPermission("reports:export") ? (
-              <a
-                href={`${API_BASE_URL}/api/v1/reports/executive-audit.pdf?target_currency=${targetCurrency}&data_scope=${dataScope}`}
-                download
-              >
-                <Button size="sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={downloading === "pdf_tr"}
+                  onClick={() =>
+                    handleDownload(
+                      "pdf_tr",
+                      `/api/v1/reports/executive-audit.pdf?target_currency=${targetCurrency}&data_scope=${dataScope}&lang=tr`,
+                      `moneyleak_cfo_denetim_raporu_${targetCurrency}_TR.pdf`
+                    )
+                  }
+                >
                   <Download className="h-3.5 w-3.5" />
-                  Download CFO Audit PDF ({targetCurrency})
+                  {downloading === "pdf_tr" ? "…" : `${t("reports.download_pdf_tr")} (${targetCurrency})`}
                 </Button>
-              </a>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={downloading === "pdf_en"}
+                  onClick={() =>
+                    handleDownload(
+                      "pdf_en",
+                      `/api/v1/reports/executive-audit.pdf?target_currency=${targetCurrency}&data_scope=${dataScope}&lang=en`,
+                      `moneyleak_cfo_audit_report_${targetCurrency}_EN.pdf`
+                    )
+                  }
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  {downloading === "pdf_en" ? "…" : `${t("reports.download_pdf_en")} (${targetCurrency})`}
+                </Button>
+              </div>
             ) : (
               <span className="text-amber-700 font-medium">
                 Requires reports:export permission
@@ -153,21 +193,30 @@ export default function ReportsPage() {
           <CardHeader className="flex flex-row items-center justify-between">
             <div className="flex items-center gap-2">
               <Download className="h-4 w-4 text-slate-600" />
-              <CardTitle>Financial Findings Ledger (CSV)</CardTitle>
+              <CardTitle>{t("reports.csv_title")}</CardTitle>
             </div>
-            <Badge className="bg-slate-100 text-slate-700 border-slate-200">Audit Logged</Badge>
+            <Badge className="bg-slate-100 text-slate-700 border-slate-200">
+              {locale === "tr" ? "Excel UTF-8" : "Audit Logged"}
+            </Badge>
           </CardHeader>
           <CardContent className="text-xs space-y-3">
-            <p className="text-slate-600 leading-relaxed">
-              Exports every organization-scoped finding with original transaction currency amounts, detection rule codes, statuses, and demo flags for external audit workpapers.
-            </p>
+            <p className="text-slate-600 leading-relaxed">{t("reports.csv_desc")}</p>
             {hasPermission("reports:export") ? (
-              <a href={`${API_BASE_URL}/api/v1/findings/export`} download>
-                <Button variant="outline" size="sm">
-                  <Download className="h-3.5 w-3.5" />
-                  Download Findings CSV
-                </Button>
-              </a>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={downloading === "csv"}
+                onClick={() =>
+                  handleDownload(
+                    "csv",
+                    "/api/v1/findings/export",
+                    "moneyleak_bulgular_excel.csv"
+                  )
+                }
+              >
+                <Download className="h-3.5 w-3.5" />
+                {downloading === "csv" ? "…" : t("reports.download_csv")}
+              </Button>
             ) : (
               <span className="text-amber-700 font-medium">
                 Requires reports:export permission
