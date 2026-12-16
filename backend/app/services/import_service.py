@@ -478,8 +478,10 @@ def _persist_canonical_entity(
     norm: dict[str, Any],
     source_file_id: uuid.UUID,
     row_number: int,
+    existing_map: Optional[dict[str, Any]] = None,
 ) -> uuid.UUID:
     common = {
+        "id": uuid.uuid4(),
         "organization_id": organization_id,
         "source_file_id": source_file_id,
         "source_row_number": row_number,
@@ -487,7 +489,7 @@ def _persist_canonical_entity(
     }
 
     if data_category == "suppliers":
-        existing = db.execute(
+        existing = existing_map.get(norm["supplier_id"]) if existing_map is not None else db.execute(
             select(Supplier).where(
                 Supplier.organization_id == organization_id,
                 Supplier.supplier_id == norm["supplier_id"],
@@ -511,6 +513,8 @@ def _persist_canonical_entity(
             payment_terms=norm.get("payment_terms"),
             **common,
         )
+        if existing_map is not None:
+            existing_map[norm["supplier_id"]] = obj
     elif data_category == "purchase_orders":
         obj = PurchaseOrder(
             po_number=norm["po_number"],
@@ -631,7 +635,7 @@ def _persist_canonical_entity(
             **common,
         )
     elif data_category == "payment_terms":
-        existing = db.execute(
+        existing = existing_map.get(norm["payment_term_code"]) if existing_map is not None else db.execute(
             select(PaymentTerm).where(
                 PaymentTerm.organization_id == organization_id,
                 PaymentTerm.payment_term_code == norm["payment_term_code"],
@@ -653,11 +657,12 @@ def _persist_canonical_entity(
             net_due_days=int(norm["net_due_days"]),
             **common,
         )
+        if existing_map is not None:
+            existing_map[norm["payment_term_code"]] = obj
     else:
         raise HTTPException(status_code=400, detail=f"Unsupported category: {data_category}")
 
     db.add(obj)
-    db.flush()
     return obj.id
 
 
@@ -718,13 +723,32 @@ def confirm_and_import_batch(
                 )
             )
 
+    existing_map: Optional[dict[str, Any]] = None
+    if batch.data_category == "suppliers":
+        existing_map = {
+            s.supplier_id: s
+            for s in db.execute(
+                select(Supplier).where(Supplier.organization_id == batch.organization_id)
+            ).scalars().all()
+        }
+    elif batch.data_category == "payment_terms":
+        existing_map = {
+            pt.payment_term_code: pt
+            for pt in db.execute(
+                select(PaymentTerm).where(PaymentTerm.organization_id == batch.organization_id)
+            ).scalars().all()
+        }
+
+    normalized_records_to_add: list[NormalizedRecord] = []
     for rec in valid_records:
         rn = rec["row_number"]
         raw_row = rec["raw"]
         norm = rec["normalized"]
         rhash = hashlib.sha256(json.dumps(raw_row, sort_keys=True).encode("utf-8")).hexdigest()
 
+        src_id = uuid.uuid4()
         src_rec = SourceRecord(
+            id=src_id,
             organization_id=batch.organization_id,
             batch_id=batch.id,
             import_file_id=imp_file.id,
@@ -737,7 +761,6 @@ def confirm_and_import_batch(
             is_demo=False,
         )
         db.add(src_rec)
-        db.flush()
 
         canonical_id = _persist_canonical_entity(
             db,
@@ -746,13 +769,15 @@ def confirm_and_import_batch(
             norm=norm,
             source_file_id=imp_file.id,
             row_number=rn,
+            existing_map=existing_map,
         )
 
-        db.add(
+        normalized_records_to_add.append(
             NormalizedRecord(
+                id=uuid.uuid4(),
                 organization_id=batch.organization_id,
                 batch_id=batch.id,
-                source_record_id=src_rec.id,
+                source_record_id=src_id,
                 import_file_id=imp_file.id,
                 source_row_number=rn,
                 data_category=batch.data_category,
@@ -762,6 +787,10 @@ def confirm_and_import_batch(
             )
         )
         imported_count += 1
+
+    # Single bulk flush for source_records + canonical entities before normalized_records FK insert
+    db.flush()
+    db.add_all(normalized_records_to_add)
 
     batch.imported_rows = imported_count
     batch.completed_at = datetime.now(timezone.utc)

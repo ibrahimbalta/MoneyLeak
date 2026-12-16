@@ -82,7 +82,16 @@ def execute_analysis_run(
         ).scalar()
         or 0
     )
-    seq_num = existing_finding_count
+    existing_fingerprints: set[str] = set(
+        db.execute(
+            select(Finding.fingerprint).where(
+                Finding.organization_id == organization_id,
+                Finding.fingerprint.is_not(None),
+            )
+        ).scalars().all()
+    )
+    seq_num = max(existing_finding_count, len(existing_fingerprints))
+    evidence_to_add: list[EvidenceRecord] = []
 
     for engine_type in scope.engines:
         if engine_type not in ENGINE_REGISTRY:
@@ -98,20 +107,16 @@ def execute_analysis_run(
         eng_existing = 0
 
         for cand in candidates:
-            existing = db.execute(
-                select(Finding).where(
-                    Finding.organization_id == organization_id,
-                    Finding.fingerprint == cand.fingerprint,
-                )
-            ).scalar_one_or_none()
-
-            if existing:
+            if cand.fingerprint in existing_fingerprints:
                 eng_existing += 1
                 existing_dedup_count += 1
                 continue
 
+            existing_fingerprints.add(cand.fingerprint)
             seq_num += 1
+            finding_id = uuid.uuid4()
             finding = Finding(
+                id=finding_id,
                 organization_id=organization_id,
                 finding_code=f"MLH-{now.year}-{seq_num:04d}",
                 fingerprint=cand.fingerprint,
@@ -137,13 +142,13 @@ def execute_analysis_run(
                 is_demo=cand.is_demo,
             )
             db.add(finding)
-            db.flush()
 
             for ev in cand.evidence_records:
-                db.add(
+                evidence_to_add.append(
                     EvidenceRecord(
+                        id=uuid.uuid4(),
                         organization_id=organization_id,
-                        finding_id=finding.id,
+                        finding_id=finding_id,
                         evidence_type=ev.evidence_type,
                         document_number=ev.document_number,
                         sap_source_table=ev.sap_source_table,
@@ -163,6 +168,9 @@ def execute_analysis_run(
             "new": eng_new,
             "existing": eng_existing,
         }
+
+    db.flush()
+    db.add_all(evidence_to_add)
 
     run.records_scanned = total_scanned
     run.findings_generated = new_findings_count
