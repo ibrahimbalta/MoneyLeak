@@ -37,15 +37,23 @@ from app.models.imports import (
 from app.models.master_data import PaymentTerm, Supplier
 from app.services.import_catalog import IMPORT_CATEGORIES, SUPPORTED_CURRENCIES
 
-ALLOWED_EXTENSIONS = {".csv", ".xlsx"}
+ALLOWED_EXTENSIONS = {".csv", ".tsv", ".xlsx", ".parquet", ".json", ".jsonl", ".ndjson"}
 ALLOWED_MIMES = {
     "text/csv",
     "application/csv",
+    "text/tab-separated-values",
+    "text/tsv",
     "text/plain",
+    "application/json",
+    "application/x-ndjson",
+    "application/jsonl",
+    "application/vnd.apache.parquet",
+    "application/x-parquet",
     "application/vnd.ms-excel",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "application/octet-stream",
 }
+MAX_PARQUET_ROWS = 25000  # Memory-safe streaming cap for large Data Lake Parquet files
 DANGEROUS_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t=", "\r=")
 
 
@@ -116,22 +124,27 @@ def parse_uploaded_file_rows(file_path: Path, extension: str) -> tuple[list[str]
     Safely parse CSV or XLSX into (headers, rows_as_dicts, sheet_name).
     Never evaluates spreadsheet formulas or executes macros.
     """
-    if extension == ".csv":
+    if extension in {".csv", ".tsv"}:
         raw_bytes = file_path.read_bytes()
         if b"\x00" in raw_bytes:
-            raise HTTPException(status_code=400, detail="Malformed CSV file: binary null bytes detected.")
+            raise HTTPException(status_code=400, detail="Malformed delimited file: binary null bytes detected.")
         try:
             text = raw_bytes.decode("utf-8-sig")
         except UnicodeDecodeError:
             try:
                 text = raw_bytes.decode("latin-1")
             except UnicodeDecodeError as exc:
-                raise HTTPException(status_code=400, detail="Unable to decode CSV file encoding.") from exc
+                raise HTTPException(status_code=400, detail="Unable to decode file encoding.") from exc
 
         sample = text[:4096]
-        delimiter = ","
-        if sample.count(";") > sample.count(",") and "\n" in sample:
+        if extension == ".tsv":
+            delimiter = "\t"
+        elif sample.count("\t") > sample.count(",") and sample.count("\t") > sample.count(";"):
+            delimiter = "\t"
+        elif sample.count(";") > sample.count(",") and "\n" in sample:
             delimiter = ";"
+        else:
+            delimiter = ","
 
         reader = csv.reader(io.StringIO(text), delimiter=delimiter)
         try:
@@ -186,7 +199,89 @@ def parse_uploaded_file_rows(file_path: Path, extension: str) -> tuple[list[str]
         finally:
             wb.close()
 
-    raise HTTPException(status_code=400, detail="Unsupported file format. Only .csv and .xlsx are allowed.")
+    if extension == ".parquet":
+        try:
+            import pyarrow.parquet as pq
+        except ImportError as exc:
+            raise HTTPException(status_code=500, detail="Parquet parser (pyarrow) is not installed on the server.") from exc
+        try:
+            pf = pq.ParquetFile(str(file_path))
+            headers = [str(name).strip() for name in pf.schema_arrow.names if str(name).strip()]
+            if not headers:
+                raise HTTPException(status_code=400, detail="Parquet file contains no valid columns.")
+            rows = []
+            for batch in pf.iter_batches(batch_size=2000):
+                batch_dict = batch.to_pydict()
+                n = batch.num_rows
+                for i in range(n):
+                    row_dict = {h: _sanitize_cell_value(batch_dict[h][i]) for h in headers}
+                    rows.append(row_dict)
+                    if len(rows) >= MAX_PARQUET_ROWS:
+                        break
+                if len(rows) >= MAX_PARQUET_ROWS:
+                    break
+            return headers, rows, "parquet"
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid or corrupted Parquet file: {exc}") from exc
+
+    if extension in {".json", ".jsonl", ".ndjson"}:
+        raw_bytes = file_path.read_bytes()
+        if b"\x00" in raw_bytes:
+            raise HTTPException(status_code=400, detail="Malformed JSON file: binary null bytes detected.")
+        try:
+            text = raw_bytes.decode("utf-8-sig").strip()
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="Unable to decode JSON file as UTF-8.") from exc
+        if not text:
+            raise HTTPException(status_code=400, detail="JSON file is empty.")
+
+        records: list[dict[str, Any]] = []
+        try:
+            if extension in {".jsonl", ".ndjson"}:
+                for line in text.splitlines():
+                    line_s = line.strip()
+                    if not line_s:
+                        continue
+                    obj = json.loads(line_s)
+                    if isinstance(obj, dict):
+                        records.append(obj)
+            else:
+                parsed = json.loads(text)
+                if isinstance(parsed, list):
+                    records = [r for r in parsed if isinstance(r, dict)]
+                elif isinstance(parsed, dict):
+                    # Support SAP OData v2 {"d": {"results": [...]}} and v4 {"value": [...]} or {"items": [...]}
+                    if isinstance(parsed.get("d"), dict) and isinstance(parsed["d"].get("results"), list):
+                        records = [r for r in parsed["d"]["results"] if isinstance(r, dict)]
+                    elif isinstance(parsed.get("value"), list):
+                        records = [r for r in parsed["value"] if isinstance(r, dict)]
+                    elif isinstance(parsed.get("items"), list):
+                        records = [r for r in parsed["items"] if isinstance(r, dict)]
+                    elif isinstance(parsed.get("records"), list):
+                        records = [r for r in parsed["records"] if isinstance(r, dict)]
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Malformed JSON content: {exc}") from exc
+
+        if not records:
+            raise HTTPException(status_code=400, detail="JSON file contains no tabular object records.")
+
+        header_set: list[str] = []
+        seen_h: set[str] = set()
+        for rec in records[:200]:
+            for k in rec.keys():
+                ks = str(k).strip()
+                if ks and ks not in seen_h:
+                    seen_h.add(ks)
+                    header_set.append(ks)
+        rows = [{h: _sanitize_cell_value(rec.get(h)) for h in header_set} for rec in records[:MAX_PARQUET_ROWS]]
+        return header_set, rows, "json"
+
+    raise HTTPException(
+        status_code=400,
+        detail="Unsupported file format. Supported formats: .csv, .tsv, .xlsx, .parquet, .json, .jsonl, .ndjson.",
+    )
 
 
 def suggest_column_mapping(data_category: str, detected_columns: list[str]) -> dict[str, Optional[str]]:
@@ -266,9 +361,11 @@ async def handle_file_upload(
             detail=f"File exceeds maximum allowed size of {settings.MAX_UPLOAD_SIZE_MB} MB.",
         )
 
-    # Validate magic bytes for XLSX (ZIP header PK\x03\x04)
+    # Validate magic bytes for XLSX (ZIP header PK\x03\x04) and Parquet (PAR1)
     if ext == ".xlsx" and not content.startswith(b"PK\x03\x04"):
         raise HTTPException(status_code=400, detail="File content does not match a valid XLSX archive.")
+    if ext == ".parquet" and not content.startswith(b"PAR1"):
+        raise HTTPException(status_code=400, detail="File content does not match a valid Apache Parquet file (missing PAR1 header).")
 
     file_sha256 = hashlib.sha256(content).hexdigest()
 

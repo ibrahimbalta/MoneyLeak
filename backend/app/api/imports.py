@@ -84,7 +84,7 @@ def list_categories(ctx: AuthContext = Depends(require_permission("imports:view"
     return {
         "categories": list(IMPORT_CATEGORIES.values()),
         "supported_currencies": sorted(SUPPORTED_CURRENCIES),
-        "supported_formats": [".csv", ".xlsx"],
+        "supported_formats": [".csv", ".tsv", ".xlsx", ".parquet", ".json", ".jsonl", ".ndjson", ".xes", ".xes.gz"],
     }
 
 
@@ -161,8 +161,11 @@ async def smart_auto_import_file(
     """Auto-detect SAP data category from file headers, auto-map columns, validate, and import in one step."""
     orig_name = Path(file.filename or "upload").name
     ext = Path(orig_name).suffix.lower()
-    if ext not in {".csv", ".xlsx"}:
-        raise HTTPException(status_code=400, detail=f"Invalid file extension '{ext}'. Only .csv and .xlsx are supported.")
+    if ext not in {".csv", ".tsv", ".xlsx", ".parquet", ".json", ".jsonl", ".ndjson"}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file extension '{ext}'. Supported formats: .csv, .tsv, .xlsx, .parquet, .json, .jsonl, .ndjson.",
+        )
 
     raw_bytes = await file.read()
     if not raw_bytes:

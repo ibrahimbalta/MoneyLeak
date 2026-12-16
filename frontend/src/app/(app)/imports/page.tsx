@@ -320,7 +320,7 @@ export default function DataImportsPage() {
               <input
                 type="file"
                 multiple
-                accept=".csv,.xlsx,.xes,.gz"
+                accept=".csv,.tsv,.xlsx,.parquet,.json,.jsonl,.ndjson,.xes,.gz"
                 className="hidden"
                 disabled={smartRunning || !hasPermission("imports:confirm")}
                 onChange={(e) => handleSmartFilesSelected(e.target.files)}
@@ -592,7 +592,7 @@ export default function DataImportsPage() {
               </p>
               <input
                 type="file"
-                accept=".csv,.xlsx"
+                accept=".csv,.tsv,.xlsx,.parquet,.json,.jsonl,.ndjson"
                 aria-label="Upload SAP CSV or XLSX file"
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
                 className="mt-4 text-xs"
