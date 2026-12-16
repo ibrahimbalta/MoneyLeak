@@ -182,12 +182,23 @@ def export_findings_csv(
         "source_documents", "is_demo",
     ])
     for f in rows:
+        refs_raw = f.source_document_references or []
+        if isinstance(refs_raw, str):
+            refs_str = refs_raw
+        else:
+            ref_parts: list[str] = []
+            for item in refs_raw:
+                if isinstance(item, dict):
+                    ref_parts.append(str(item.get("doc") or item.get("document_number") or item.get("ref") or item))
+                else:
+                    ref_parts.append(str(item))
+            refs_str = " | ".join(ref_parts)
         writer.writerow([
             f.finding_code, f.finding_type, f.title, f.severity, f.finding_status, f.supplier_id,
             f.supplier_name or "", f.company_code, f.currency, str(f.potential_amount.quantize(Decimal("0.01"))),
             str(f.validated_amount.quantize(Decimal("0.01"))), str(f.recoverable_amount.quantize(Decimal("0.01"))),
             str(f.recovered_amount.quantize(Decimal("0.01"))), str(f.confidence_score), f.detection_rule,
-            " | ".join(f.source_document_references or []), str(f.is_demo),
+            refs_str, str(f.is_demo),
         ])
 
     log_audit_event(
