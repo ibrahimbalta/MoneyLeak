@@ -39,83 +39,83 @@ import { LanguageSwitcher, useI18n } from "@/lib/i18n";
 import { DemoBadge } from "@/components/ui/primitives";
 
 interface NavItem {
-  label: string;
+  labelKey: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 interface NavGroup {
-  title: string;
+  titleKey: string;
   items: NavItem[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    title: "Financial Intelligence",
+    titleKey: "sidebar.group.intel",
     items: [
-      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-      { label: "Financial Findings", href: "/findings", icon: AlertOctagon },
-      { label: "Duplicate Payments", href: "/findings/duplicate-payments", icon: Copy },
-      { label: "Price Variance", href: "/findings/price-variance", icon: Scale },
-      { label: "GR/IR Mismatch", href: "/findings/gr-ir-mismatch", icon: GitCompare },
-      { label: "Missing Credit Notes", href: "/findings/missing-credit-notes", icon: FileWarning },
-      { label: "Missed Cash Discounts", href: "/findings/missed-cash-discounts", icon: Percent },
+      { labelKey: "sidebar.dashboard", href: "/dashboard", icon: LayoutDashboard },
+      { labelKey: "sidebar.findings", href: "/findings", icon: AlertOctagon },
+      { labelKey: "sidebar.duplicate_payments", href: "/findings/duplicate-payments", icon: Copy },
+      { labelKey: "sidebar.price_variance", href: "/findings/price-variance", icon: Scale },
+      { labelKey: "sidebar.gr_ir", href: "/findings/gr-ir-mismatch", icon: GitCompare },
+      { labelKey: "sidebar.missing_credits", href: "/findings/missing-credit-notes", icon: FileWarning },
+      { labelKey: "sidebar.missed_discounts", href: "/findings/missed-cash-discounts", icon: Percent },
     ],
   },
   {
-    title: "Operations & Recovery",
+    titleKey: "sidebar.group.ops",
     items: [
-      { label: "Suppliers", href: "/suppliers", icon: Building2 },
-      { label: "Recovery Cases", href: "/recovery-cases", icon: Briefcase },
-      { label: "Analysis Runs", href: "/analysis-runs", icon: Activity },
-      { label: "Reports", href: "/reports", icon: FileBarChart2 },
+      { labelKey: "sidebar.suppliers", href: "/suppliers", icon: Building2 },
+      { labelKey: "sidebar.recovery_cases", href: "/recovery-cases", icon: Briefcase },
+      { labelKey: "sidebar.analysis_runs", href: "/analysis-runs", icon: Activity },
+      { labelKey: "sidebar.reports", href: "/reports", icon: FileBarChart2 },
     ],
   },
   {
-    title: "SAP Data Center",
+    titleKey: "sidebar.group.data",
     items: [
-      { label: "Data Imports", href: "/imports", icon: Upload },
-      { label: "Import History", href: "/imports/history", icon: History },
-      { label: "Data Mapping", href: "/imports/mapping", icon: FileSpreadsheet },
+      { labelKey: "sidebar.imports", href: "/imports", icon: Upload },
+      { labelKey: "sidebar.import_history", href: "/imports/history", icon: History },
+      { labelKey: "sidebar.data_mapping", href: "/imports/mapping", icon: FileSpreadsheet },
     ],
   },
   {
-    title: "Administration",
+    titleKey: "sidebar.group.admin",
     items: [
-      { label: "Organization Settings", href: "/admin/organization", icon: Settings },
-      { label: "Company Codes", href: "/admin/company-codes", icon: Database },
-      { label: "User Management", href: "/admin/users", icon: Users },
-      { label: "Roles & Permissions", href: "/admin/roles", icon: Shield },
-      { label: "Audit Logs", href: "/admin/audit-logs", icon: ScrollText },
-      { label: "System Settings", href: "/admin/system", icon: Sliders },
-      { label: "SAP Integration", href: "/admin/sap-integration", icon: PlugZap },
+      { labelKey: "sidebar.org_settings", href: "/admin/organization", icon: Settings },
+      { labelKey: "sidebar.company_codes", href: "/admin/company-codes", icon: Database },
+      { labelKey: "sidebar.users", href: "/admin/users", icon: Users },
+      { labelKey: "sidebar.roles", href: "/admin/roles", icon: Shield },
+      { labelKey: "sidebar.audit_logs", href: "/admin/audit-logs", icon: ScrollText },
+      { labelKey: "sidebar.system", href: "/admin/system", icon: Sliders },
+      { labelKey: "sidebar.sap_integration", href: "/admin/sap-integration", icon: PlugZap },
     ],
   },
 ];
 
-const ROUTE_TITLES: Record<string, string> = {
-  dashboard: "Executive Dashboard",
-  findings: "Financial Findings",
-  "duplicate-payments": "Duplicate Payments",
-  "price-variance": "Price Variance",
-  "gr-ir-mismatch": "GR/IR Mismatch",
-  "missing-credit-notes": "Missing Credit Notes",
-  "missed-cash-discounts": "Missed Cash Discounts",
-  suppliers: "Suppliers",
-  "recovery-cases": "Recovery Cases",
-  imports: "SAP Data Import Center",
-  history: "Import History",
-  mapping: "Data Mapping",
-  "analysis-runs": "Analysis Runs",
-  reports: "Reports",
-  admin: "Administration",
-  organization: "Organization Settings",
-  "company-codes": "Company Codes",
-  users: "User Management",
-  roles: "Roles & Permissions",
-  "audit-logs": "Audit Logs",
-  system: "System Settings",
-  "sap-integration": "SAP Integration Settings",
+const ROUTE_TITLE_KEYS: Record<string, string> = {
+  dashboard: "sidebar.dashboard",
+  findings: "sidebar.findings",
+  "duplicate-payments": "sidebar.duplicate_payments",
+  "price-variance": "sidebar.price_variance",
+  "gr-ir-mismatch": "sidebar.gr_ir",
+  "missing-credit-notes": "sidebar.missing_credits",
+  "missed-cash-discounts": "sidebar.missed_discounts",
+  suppliers: "sidebar.suppliers",
+  "recovery-cases": "sidebar.recovery_cases",
+  imports: "sidebar.imports",
+  history: "sidebar.import_history",
+  mapping: "sidebar.data_mapping",
+  "analysis-runs": "sidebar.analysis_runs",
+  reports: "sidebar.reports",
+  admin: "sidebar.group.admin",
+  organization: "sidebar.org_settings",
+  "company-codes": "sidebar.company_codes",
+  users: "sidebar.users",
+  roles: "sidebar.roles",
+  "audit-logs": "sidebar.audit_logs",
+  system: "sidebar.system",
+  "sap-integration": "sidebar.sap_integration",
 };
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -139,10 +139,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const breadcrumbs = useMemo(() => {
     const parts = pathname.split("/").filter(Boolean);
     return parts.map((seg, i) => ({
-      label: ROUTE_TITLES[seg] || seg,
+      label: ROUTE_TITLE_KEYS[seg] ? t(ROUTE_TITLE_KEYS[seg]) : seg,
       href: "/" + parts.slice(0, i + 1).join("/"),
     }));
-  }, [pathname]);
+  }, [pathname, t]);
 
   const handleGlobalSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,15 +206,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Navigation Groups */}
       <nav className="flex-1 overflow-y-auto sidebar-scroll py-4 px-2.5 space-y-5">
         {NAV_GROUPS.map((group) => (
-          <div key={group.title}>
+          <div key={group.titleKey}>
             {!collapsed && (
               <div className="px-2.5 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400/80">
-                {group.title}
+                {t(group.titleKey)}
               </div>
             )}
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = item.icon;
+                const label = t(item.labelKey);
                 const active =
                   pathname === item.href ||
                   (item.href !== "/findings" &&
@@ -225,7 +226,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     onClick={() => setMobileOpen(false)}
-                    title={collapsed ? item.label : undefined}
+                    title={collapsed ? label : undefined}
                     className={`flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors ${
                       active
                         ? "bg-white/12 text-white shadow-sm"
@@ -237,7 +238,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         active ? "text-emerald-400" : "text-slate-400"
                       }`}
                     />
-                    {!collapsed && <span className="truncate">{item.label}</span>}
+                    {!collapsed && <span className="truncate">{label}</span>}
                   </Link>
                 );
               })}
