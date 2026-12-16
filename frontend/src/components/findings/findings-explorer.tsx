@@ -11,7 +11,7 @@ import {
   SortingState,
   useReactTable,
 } from "@tanstack/react-table";
-import { ArrowUpDown, CheckCircle2, Download, Eye, Play, Search } from "lucide-react";
+import { ArrowUpDown, CheckCircle2, Download, Eye, FileBarChart2, Play, Search } from "lucide-react";
 import { apiDownload, apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n";
@@ -30,6 +30,7 @@ import {
   EmptyState,
   ErrorState,
 } from "@/components/ui/primitives";
+import { ExecutiveNarrativeReport } from "@/components/findings/executive-narrative-report";
 
 interface FindingsExplorerProps {
   title: string;
@@ -54,6 +55,7 @@ export function FindingsExplorer({
   const [runningEngine, setRunningEngine] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [validatingId, setValidatingId] = useState<string | null>(null);
+  const [showBrief, setShowBrief] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
 
@@ -302,7 +304,17 @@ export function FindingsExplorer({
           <h1 className="text-xl font-bold text-slate-900 tracking-tight">{displayTitle}</h1>
           <p className="text-xs text-slate-500 mt-0.5">{displaySubtitle}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {items.length > 0 && (
+            <Button
+              size="sm"
+              className="bg-[#0A1220] hover:bg-[#162338] text-white shadow-xs"
+              onClick={() => setShowBrief(true)}
+            >
+              <FileBarChart2 className="h-3.5 w-3.5 text-emerald-400" />
+              {locale === "tr" ? "Analiz Raporu (Özet)" : "Executive Analysis Brief"}
+            </Button>
+          )}
           {fixedType && hasPermission("findings:manage") && (
             <Button
               size="sm"
@@ -536,6 +548,13 @@ export function FindingsExplorer({
           </div>
         )}
       </Card>
+
+      <ExecutiveNarrativeReport
+        open={showBrief}
+        onClose={() => setShowBrief(false)}
+        items={items}
+        scopeLabel={displayTitle}
+      />
     </div>
   );
 }
