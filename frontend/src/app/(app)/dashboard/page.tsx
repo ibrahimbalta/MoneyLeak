@@ -258,6 +258,42 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {/* Active Uploaded Dataset Context Bar */}
+      {data?.active_dataset && data.active_dataset.file_count > 0 && (
+        <div className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#0A1220] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300 shrink-0">
+              {isTr ? "Aktif Veri Seti" : "Active Dataset"}
+            </span>
+            <span className="font-mono font-semibold text-slate-900 truncate max-w-md" translate="no">
+              {data.active_dataset.file_count === 1
+                ? data.active_dataset.filenames[0]
+                : `${data.active_dataset.file_count} ${isTr ? "dosya" : "files"}: ${data.active_dataset.filenames.slice(0, 3).join(", ")}${data.active_dataset.file_count > 3 ? "…" : ""}`}
+            </span>
+            {data.active_dataset.uploaded_at && (
+              <span className="text-slate-400 hidden sm:inline">
+                • {formatDateTime(data.active_dataset.uploaded_at)}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3 text-[11px] shrink-0">
+            <Link
+              href="/reports"
+              className="font-medium text-emerald-700 hover:underline"
+            >
+              {isTr ? "Raporu Arşivle (PDF/HTML)" : "Archive Report (PDF/HTML)"}
+            </Link>
+            <span className="text-slate-300">|</span>
+            <Link
+              href="/imports/history"
+              className="font-medium text-slate-600 hover:text-slate-900 hover:underline"
+            >
+              {isTr ? "Yükleme Geçmişi" : "Import History"}
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* Demo Isolation Notice (Localized) */}
       {data?.has_demo_data && filters.data_scope !== "real" && (
         <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">

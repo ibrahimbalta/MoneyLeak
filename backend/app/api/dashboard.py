@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import AuthContext, get_client_ip, require_permission
 from app.models.findings import AnalysisRun, AuditLog, Finding
-from app.models.imports import ImportBatch
+from app.models.imports import ImportBatch, ImportFile
 from app.models.master_data import CompanyCode, Plant, Supplier
 from app.services.audit_service import log_audit_event
 from app.services.demo_service import clear_demo_data, seed_demo_dataset
@@ -190,12 +190,35 @@ def get_dashboard_summary(
     ).scalars().all()
     available_currencies = sorted(set(avail_curr_rows) | {ctx.organization.default_currency})
 
+    # Active uploaded files for clear dataset provenance on Dashboard & Findings
+    active_files = db.execute(
+        select(ImportFile)
+        .join(ImportBatch, ImportFile.batch_id == ImportBatch.id)
+        .where(
+            ImportFile.organization_id == org_id,
+            ImportBatch.is_demo.is_(False),
+            ImportBatch.status.in_(["COMPLETED", "COMPLETED_WITH_ERRORS"]),
+        )
+        .order_by(desc(ImportFile.created_at))
+        .limit(20)
+    ).scalars().all()
+    seen_names: list[str] = []
+    for f_obj in active_files:
+        if f_obj.original_filename not in seen_names:
+            seen_names.append(f_obj.original_filename)
+
     return {
         "active_currency": active_currency,
         "available_currencies": available_currencies,
         "has_demo_data": demo_findings_count > 0,
         "demo_findings_count": demo_findings_count,
         "real_findings_count": real_findings_count,
+        "active_dataset": {
+            "file_count": len(seen_names),
+            "filenames": seen_names[:10],
+            "uploaded_at": active_files[0].created_at.isoformat() if active_files else None,
+            "is_demo_only": len(seen_names) == 0 and demo_findings_count > 0,
+        },
         "kpis": {
             "currency": active_currency,
             "total_potential_leakage": str(primary_totals["potential_amount"].quantize(Decimal("0.01"))),

@@ -48,15 +48,15 @@ export default function GuidePage() {
   const [status, setStatus] = useState<LiveWorkspaceStatus | null>(null);
 
   useEffect(() => {
-    apiFetch<any>("/api/v1/dashboard?data_scope=all")
+    apiFetch<any>("/api/v1/dashboard/summary?data_scope=all")
       .then((d) => {
         setStatus({
           hasImport: Boolean(d.latest_import),
           hasRun: Boolean(d.latest_analysis_run),
           openFindings: Number(d.kpis?.open_findings || 0),
           totalFindings: Number(d.kpis?.total_findings || 0),
-          realFindings: Number(d.data_scope_counts?.real_findings || 0),
-          demoFindings: Number(d.data_scope_counts?.demo_findings || 0),
+          realFindings: Number(d.real_findings_count || 0),
+          demoFindings: Number(d.demo_findings_count || 0),
         });
       })
       .catch(() => {});

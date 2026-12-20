@@ -56,6 +56,11 @@ export function FindingsExplorer({
   const [exporting, setExporting] = useState(false);
   const [validatingId, setValidatingId] = useState<string | null>(null);
   const [showBrief, setShowBrief] = useState(false);
+  const [activeDataset, setActiveDataset] = useState<{
+    file_count: number;
+    filenames: string[];
+    uploaded_at: string | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
 
@@ -89,6 +94,14 @@ export function FindingsExplorer({
   useEffect(() => {
     loadFindings();
   }, [loadFindings]);
+
+  useEffect(() => {
+    apiFetch<any>("/api/v1/dashboard/summary?data_scope=all")
+      .then((d) => {
+        if (d?.active_dataset) setActiveDataset(d.active_dataset);
+      })
+      .catch(() => {});
+  }, []);
 
   const handleQuickValidate = useCallback(
     async (findingId: string, findingCode: string) => {
@@ -369,6 +382,33 @@ export function FindingsExplorer({
         </div>
       </div>
 
+      {/* Active Uploaded Dataset Context Bar */}
+      {activeDataset && activeDataset.file_count > 0 && (
+        <div className="rounded-lg border border-slate-200 bg-white px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex items-center rounded-md bg-[#0A1220] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-300 shrink-0">
+              {locale === "tr" ? "Aktif Veri Seti" : "Active Dataset"}
+            </span>
+            <span className="font-mono font-semibold text-slate-900 truncate max-w-md" translate="no">
+              {activeDataset.file_count === 1
+                ? activeDataset.filenames[0]
+                : `${activeDataset.file_count} ${locale === "tr" ? "dosya" : "files"}: ${activeDataset.filenames.slice(0, 3).join(", ")}${activeDataset.file_count > 3 ? "…" : ""}`}
+            </span>
+            {activeDataset.uploaded_at && (
+              <span className="text-slate-400 hidden sm:inline">
+                • {formatDate(activeDataset.uploaded_at)}
+              </span>
+            )}
+          </div>
+          <Link
+            href="/imports"
+            className="text-[11px] font-medium text-emerald-700 hover:underline shrink-0"
+          >
+            {locale === "tr" ? "Yeni Dosya Yükle →" : "Upload New Dataset →"}
+          </Link>
+        </div>
+      )}
+
       {/* Live Summary KPI Strip */}
       {!loading && items.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -553,7 +593,11 @@ export function FindingsExplorer({
         open={showBrief}
         onClose={() => setShowBrief(false)}
         items={items}
-        scopeLabel={displayTitle}
+        scopeLabel={
+          activeDataset && activeDataset.file_count > 0
+            ? `${displayTitle} • ${activeDataset.filenames[0]}${activeDataset.file_count > 1 ? ` (+${activeDataset.file_count - 1})` : ""}`
+            : displayTitle
+        }
       />
     </div>
   );
