@@ -54,6 +54,7 @@ import {
   DemoBadge,
   EmptyState,
   ErrorState,
+  InfoTooltip,
   Skeleton,
 } from "@/components/ui/primitives";
 
@@ -491,8 +492,17 @@ export default function DashboardPage() {
             <Card className="border-t-[3px] border-t-[#0A1220] hover:shadow-md transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-600">
+                  <span className="text-[11px] font-semibold text-slate-600 inline-flex items-center gap-1">
                     {t("dash.kpi.potential")}
+                    <InfoTooltip
+                      align="left"
+                      title={isTr ? "Potansiyel Kaçak Nedir?" : "What is Potential Leakage?"}
+                      text={
+                        isTr
+                          ? "5 tespit motorunun SAP kayıtlarında yakaladığı toplam şüpheli tutardır. Henüz denetçi onayı almamış bulguları da içerir; para birimleri asla birbirine karıştırılmaz."
+                          : "Total financial anomaly amount flagged by all 5 engines in the active currency. Includes unverified alerts awaiting auditor review."
+                      }
+                    />
                   </span>
                   <span className="h-7 w-7 rounded-lg bg-slate-100 text-[#0A1220] flex items-center justify-center">
                     <DollarSign className="h-4 w-4" />
@@ -517,8 +527,16 @@ export default function DashboardPage() {
             <Card className="border-t-[3px] border-t-blue-600 hover:shadow-md transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-blue-900">
+                  <span className="text-[11px] font-semibold text-blue-900 inline-flex items-center gap-1">
                     {t("dash.kpi.validated")}
+                    <InfoTooltip
+                      title={isTr ? "Doğrulanmış Kaçak Nedir?" : "What is Validated Leakage?"}
+                      text={
+                        isTr
+                          ? "Finans veya iç denetim ekibi tarafından kanıtları incelenip 'Doğrula' butonuna basılarak kesinleştirilen gerçek kayıp tutarıdır."
+                          : "Confirmed leakage amount verified and approved by an auditor against SAP source evidence."
+                      }
+                    />
                   </span>
                   <span className="h-7 w-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
                     <CheckCircle2 className="h-4 w-4" />
@@ -549,8 +567,16 @@ export default function DashboardPage() {
             <Card className="border-t-[3px] border-t-indigo-600 hover:shadow-md transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-indigo-900">
+                  <span className="text-[11px] font-semibold text-indigo-900 inline-flex items-center gap-1">
                     {t("dash.kpi.recoverable")}
+                    <InfoTooltip
+                      title={isTr ? "Geri Kazanılabilir Tutar" : "Recoverable Amount"}
+                      text={
+                        isTr
+                          ? "Tedarikçiden nakit iade veya alacak dekontu (credit note) olarak talep edilebilecek aktif tutardır (kaçırılan geçmiş iskontolar hariç tutulur)."
+                          : "Active amount eligible to be reclaimed from suppliers via refund or credit memo."
+                      }
+                    />
                   </span>
                   <span className="h-7 w-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
                     <TrendingUp className="h-4 w-4" />
@@ -572,8 +598,16 @@ export default function DashboardPage() {
             <Card className="border-t-[3px] border-t-emerald-600 bg-emerald-50/30 hover:shadow-md transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-emerald-900">
+                  <span className="text-[11px] font-semibold text-emerald-900 inline-flex items-center gap-1">
                     {t("dash.kpi.recovered")}
+                    <InfoTooltip
+                      title={isTr ? "Tahsil Edilen Tutar" : "Recovered Amount"}
+                      text={
+                        isTr
+                          ? "Geri Kazanım Vakaları üzerinden tedarikçiden fiilen geri alınan nakit veya mahsuplaşılan alacak dekontu toplamıdır."
+                          : "Actual cash or credit notes realized and closed via Recovery Cases."
+                      }
+                    />
                   </span>
                   <span className="h-7 w-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center">
                     <CheckCircle2 className="h-4 w-4" />
@@ -604,8 +638,16 @@ export default function DashboardPage() {
             <Card className="border-t-[3px] border-t-amber-500 hover:shadow-md transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-amber-900">
+                  <span className="text-[11px] font-semibold text-amber-900 inline-flex items-center gap-1">
                     {t("dash.kpi.open")}
+                    <InfoTooltip
+                      title={isTr ? "Açık Bulgular" : "Open Findings"}
+                      text={
+                        isTr
+                          ? "Henüz kapatılmamış veya reddedilmemiş, inceleme/tahsilat sürecindeki aktif bulgu adedidir."
+                          : "Active findings currently under review, validated, or awaiting recovery settlement."
+                      }
+                    />
                   </span>
                   <span className="h-7 w-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
                     <AlertOctagon className="h-4 w-4" />
@@ -634,8 +676,17 @@ export default function DashboardPage() {
             <Card className="border-t-[3px] border-t-red-600 bg-red-50/30 hover:shadow-md transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-red-900">
+                  <span className="text-[11px] font-semibold text-red-900 inline-flex items-center gap-1">
                     {t("dash.kpi.critical")}
+                    <InfoTooltip
+                      align="right"
+                      title={isTr ? "Kritik Bulgular" : "Critical Findings"}
+                      text={
+                        isTr
+                          ? "Yüksek tutarlı ve yüksek güven skorlu, AP/Denetim ekibinin öncelikli olarak incelemesi gereken en acil kaçak kayıtlarıdır."
+                          : "High-value, high-confidence leakage alerts requiring immediate AP and audit attention."
+                      }
+                    />
                   </span>
                   <span className="h-7 w-7 rounded-lg bg-red-100 text-red-600 flex items-center justify-center">
                     <ShieldAlert className="h-4 w-4" />

@@ -26,6 +26,7 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  InfoTooltip,
 } from "@/components/ui/primitives";
 
 const STEPS = [
@@ -357,8 +358,17 @@ export default function DataImportsPage() {
                 <Sparkles className="h-4 w-4" />
               </div>
               <div>
-                <CardTitle className="text-sm font-semibold text-slate-900">
+                <CardTitle className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
                   {t("imports.smart_title")}
+                  <InfoTooltip
+                    align="left"
+                    title={isTr ? "Akıllı Otomatik Yükleme Nedir?" : "What is Smart Auto-Import?"}
+                    text={
+                      isTr
+                        ? "SAP dosyalarınızı (.csv, .xlsx, .tsv, .parquet, .json, .xes, .xes.gz) tek tek veya topluca bırakın. Sistem kolon isimlerinden hangi SAP tablosu olduğunu otomatik algılar ve elle eşleştirme gerektirmeden aktarır."
+                        : "Drop one or multiple SAP files (.csv, .xlsx, .tsv, .parquet, .json, .xes, .xes.gz). The system auto-detects each SAP table from headers and imports without manual column mapping."
+                    }
+                  />
                 </CardTitle>
                 <p className="text-xs text-slate-500">{t("imports.smart_sub")}</p>
               </div>
@@ -418,10 +428,19 @@ export default function DataImportsPage() {
               disabled={smartRunning}
               className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B192C] focus:ring-[#0B192C]"
             />
-            <span className="font-medium text-slate-800">
+            <span className="font-medium text-slate-800 inline-flex items-center gap-1.5">
               {isTr
                 ? "Yeni yükleme öncesi eski verileri temizle (Sadece yeni yüklenen dosyaların verilerini gör)"
                 : "Clear previous data before uploading (Show only this upload's dataset)"}
+              <InfoTooltip
+                align="left"
+                title={isTr ? "Temiz Sayfa Yüklemesi" : "Clean-Slate Upload"}
+                text={
+                  isTr
+                    ? "İşaretliyse yeni geçerli dosyanız yüklendiğinde önceki veri seti ve eski bulgular otomatik temizlenir; farklı şirket veya dönem verileri asla karışmaz. Üstüne eklemek için işareti kaldırabilirsiniz."
+                    : "When checked, previous datasets and old findings are cleared automatically before importing your new valid file so datasets never mix. Uncheck to append additional files."
+                }
+              />
             </span>
           </label>
 
@@ -515,7 +534,20 @@ export default function DataImportsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <Card className="lg:col-span-5">
             <CardHeader>
-              <CardTitle>Step 1 — Select SAP Data Category (11 Supported)</CardTitle>
+              <CardTitle className="flex items-center gap-1.5">
+                {isTr
+                  ? "Adım 1 — SAP Veri Kategorisi Seçin (11 Tablo)"
+                  : "Step 1 — Select SAP Data Category (11 Supported)"}
+                <InfoTooltip
+                  align="left"
+                  title={isTr ? "Manuel Sihirbaz Ne Zaman Kullanılır?" : "When to use the Manual Wizard?"}
+                  text={
+                    isTr
+                      ? "Üstteki Akıllı Yükleme çoğu SAP dosyasını otomatik tanır. Bu 5 adımlı manuel alanı yalnızca boş CSV şablonu indirmek veya özel kolon isimli bir dosyayı elle eşleştirmek için kullanırsınız."
+                      : "Smart Auto-Import above recognizes standard SAP files automatically. Use this 5-step wizard to download blank CSV templates or manually map non-standard custom columns."
+                  }
+                />
+              </CardTitle>
             </CardHeader>
             <CardContent className="p-3 space-y-1 max-h-[520px] overflow-y-auto">
               {categories.map((cat) => (
@@ -546,7 +578,18 @@ export default function DataImportsPage() {
           <Card className="lg:col-span-7">
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
-                <CardTitle>{currentCat?.name || "Category Specification"}</CardTitle>
+                <CardTitle className="flex items-center gap-1.5">
+                  {currentCat?.name || (isTr ? "Kategori Şeması" : "Category Specification")}
+                  <InfoTooltip
+                    align="left"
+                    title={isTr ? "Kolon ve Şablon Rehberi" : "Column & Template Guide"}
+                    text={
+                      isTr
+                        ? "Seçili SAP tablosu için sistemin beklediği kolonları gösterir. 'Zorunlu' alanlar dosyada mutlaka bulunmalıdır. Sağdaki butonla örnek CSV şablonunu indirebilirsiniz."
+                        : "Shows expected columns for this SAP table. 'Required' fields must exist in your file. Click the button on the right to download a ready-to-fill CSV template."
+                    }
+                  />
+                </CardTitle>
                 <p className="text-xs text-slate-500 mt-0.5">{currentCat?.description}</p>
               </div>
               {currentCat && (
@@ -556,7 +599,7 @@ export default function DataImportsPage() {
                 >
                   <Button variant="outline" size="sm">
                     <Download className="h-3.5 w-3.5" />
-                    Download CSV Template
+                    {isTr ? "CSV Şablonu İndir" : "Download CSV Template"}
                   </Button>
                 </a>
               )}
@@ -564,7 +607,7 @@ export default function DataImportsPage() {
             <CardContent className="space-y-4">
               {currentCat && (
                 <>
-                  <div className="flex flex-wrap gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
                     <Badge className="bg-slate-100 text-slate-700 border-slate-200">
                       SAP ECC: {currentCat.sap_ecc_tables.join(", ")}
                     </Badge>
@@ -572,18 +615,37 @@ export default function DataImportsPage() {
                       SAP S/4HANA: {currentCat.sap_s4_sources.join(", ")}
                     </Badge>
                     <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200">
-                      Formats: .CSV, .XLSX (Max 25 MB)
+                      {isTr
+                        ? "Formatlar: .CSV, .XLSX, .TSV, .PARQUET, .JSON"
+                        : "Formats: .CSV, .XLSX, .TSV, .PARQUET, .JSON"}
                     </Badge>
+                    <InfoTooltip
+                      align="right"
+                      title={isTr ? "SAP Tablo Kodları Nedir?" : "What are SAP Table Codes?"}
+                      text={
+                        isTr
+                          ? "SAP ECC ve S/4HANA tarafında bu verilerin çekileceği resmi teknik tablo/CDS adlarıdır (IT veya SAP danışmanınız SE16N / SQVI üzerinden bu tabloları dışa aktarabilir)."
+                          : "Official technical SAP ECC table and S/4HANA CDS names your SAP/IT team can export via SE16N, SQVI, or OData."
+                      }
+                    />
                   </div>
 
                   <div className="overflow-x-auto border border-slate-200 rounded-md">
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                         <tr>
-                          <th className="text-left px-3 py-2 font-semibold">Canonical Field</th>
-                          <th className="text-left px-3 py-2 font-semibold">Req.</th>
-                          <th className="text-left px-3 py-2 font-semibold">Type</th>
-                          <th className="text-left px-3 py-2 font-semibold">Description</th>
+                          <th className="text-left px-3 py-2 font-semibold">
+                            {isTr ? "Standart Alan" : "Canonical Field"}
+                          </th>
+                          <th className="text-left px-3 py-2 font-semibold">
+                            {isTr ? "Durum" : "Req."}
+                          </th>
+                          <th className="text-left px-3 py-2 font-semibold">
+                            {isTr ? "Tip" : "Type"}
+                          </th>
+                          <th className="text-left px-3 py-2 font-semibold">
+                            {isTr ? "Açıklama" : "Description"}
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -595,10 +657,12 @@ export default function DataImportsPage() {
                             <td className="px-3 py-1.5">
                               {f.required ? (
                                 <Badge className="bg-red-50 text-red-700 border-red-200 text-[10px]">
-                                  Required
+                                  {isTr ? "Zorunlu" : "Required"}
                                 </Badge>
                               ) : (
-                                <span className="text-slate-400 text-[11px]">Optional</span>
+                                <span className="text-slate-400 text-[11px]">
+                                  {isTr ? "İsteğe Bağlı" : "Optional"}
+                                </span>
                               )}
                             </td>
                             <td className="px-3 py-1.5 font-mono text-[11px] text-slate-600">
@@ -616,7 +680,7 @@ export default function DataImportsPage() {
                       disabled={!hasPermission("imports:upload")}
                       onClick={() => setStep(2)}
                     >
-                      Continue to File Upload →
+                      {isTr ? "Dosya Yüklemeye Devam Et →" : "Continue to File Upload →"}
                     </Button>
                   </div>
                 </>

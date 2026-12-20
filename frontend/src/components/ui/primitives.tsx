@@ -1,7 +1,7 @@
 import React from "react";
 import { clsx } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { AlertTriangle, Inbox } from "lucide-react";
+import { AlertTriangle, HelpCircle, Inbox } from "lucide-react";
 
 export function cn(...inputs: (string | undefined | null | false)[]) {
   return twMerge(clsx(inputs));
@@ -219,5 +219,53 @@ export function PlannedCapabilityBanner({
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+export function InfoTooltip({
+  title,
+  text,
+  align = "center",
+  className,
+}: {
+  title?: string;
+  text: string;
+  align?: "left" | "center" | "right";
+  className?: string;
+}) {
+  const alignCls =
+    align === "left"
+      ? "left-0"
+      : align === "right"
+      ? "right-0"
+      : "left-1/2 -translate-x-1/2";
+
+  return (
+    <span
+      className={cn("relative inline-flex items-center group align-middle", className)}
+    >
+      <button
+        type="button"
+        aria-label={title || "Info"}
+        className="inline-flex h-4 w-4 items-center justify-center rounded-full text-slate-400 hover:text-[#0A1220] focus:outline-none focus:text-[#0A1220] transition-colors cursor-help"
+      >
+        <HelpCircle className="h-3.5 w-3.5" />
+      </button>
+      <span
+        role="tooltip"
+        className={cn(
+          "pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-opacity duration-150",
+          "absolute bottom-full mb-2 z-50 w-64 rounded-lg border border-slate-700 bg-[#0A1220] px-3 py-2.5 text-left text-[11px] font-normal leading-relaxed text-slate-100 shadow-xl whitespace-normal",
+          alignCls
+        )}
+      >
+        {title && (
+          <span className="block font-semibold text-emerald-300 mb-1">
+            {title}
+          </span>
+        )}
+        <span>{text}</span>
+      </span>
+    </span>
   );
 }
