@@ -51,7 +51,7 @@ export default function LoginPage() {
         description: "Secure enterprise session established.",
         variant: "success",
       });
-      router.replace("/dashboard");
+      router.replace("/guide");
     } catch (err) {
       if (err instanceof ApiError) {
         setServerError(err.detail);

@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Compass,
   Copy,
   Database,
   FileBarChart2,
@@ -53,6 +54,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     titleKey: "sidebar.group.intel",
     items: [
+      { labelKey: "sidebar.guide", href: "/guide", icon: Compass },
       { labelKey: "sidebar.dashboard", href: "/dashboard", icon: LayoutDashboard },
       { labelKey: "sidebar.findings", href: "/findings", icon: AlertOctagon },
       { labelKey: "sidebar.duplicate_payments", href: "/findings/duplicate-payments", icon: Copy },
@@ -94,6 +96,7 @@ const NAV_GROUPS: NavGroup[] = [
 ];
 
 const ROUTE_TITLE_KEYS: Record<string, string> = {
+  guide: "sidebar.guide",
   dashboard: "sidebar.dashboard",
   findings: "sidebar.findings",
   "duplicate-payments": "sidebar.duplicate_payments",
