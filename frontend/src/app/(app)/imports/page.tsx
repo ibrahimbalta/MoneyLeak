@@ -12,6 +12,7 @@ import {
   Loader2,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -37,7 +38,8 @@ const STEPS = [
 
 export default function DataImportsPage() {
   const { hasPermission, pushToast } = useAuth();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const isTr = locale === "tr";
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("suppliers");
   const [sapSystem, setSapSystem] = useState<string>("SAP_S4HANA");
@@ -61,6 +63,8 @@ export default function DataImportsPage() {
   // Smart Multi-File Auto-Import state
   const [smartFiles, setSmartFiles] = useState<File[]>([]);
   const [smartRunning, setSmartRunning] = useState(false);
+  const [clearBeforeImport, setClearBeforeImport] = useState(true);
+  const [clearingWorkspace, setClearingWorkspace] = useState(false);
   const [smartResults, setSmartResults] = useState<
     Array<{
       filename: string;
@@ -72,6 +76,39 @@ export default function DataImportsPage() {
       error?: string;
     }>
   >([]);
+
+  const handleClearWorkspace = async () => {
+    if (clearingWorkspace) return;
+    const confirmed = window.confirm(
+      isTr
+        ? "Daha önce yüklenen tüm SAP verileri, bulgular ve analiz kayıtları temizlenecek. Emin misiniz?"
+        : "All previously uploaded SAP data, findings, and analysis runs in this workspace will be cleared. Continue?"
+    );
+    if (!confirmed) return;
+    setClearingWorkspace(true);
+    try {
+      const res = await apiFetch<{ deleted_records: number }>(
+        "/api/v1/imports/clear-workspace?include_demo=true",
+        { method: "POST" }
+      );
+      setSmartResults([]);
+      pushToast({
+        title: isTr ? "Çalışma alanı temizlendi" : "Workspace cleared",
+        description: isTr
+          ? `${res.deleted_records.toLocaleString("tr-TR")} eski kayıt temizlendi. Yeni dosyalarınız temiz sayfaya yüklenecek.`
+          : `${res.deleted_records.toLocaleString()} previous records removed. Ready for a fresh dataset.`,
+        variant: "success",
+      });
+    } catch (err) {
+      pushToast({
+        title: isTr ? "Temizleme başarısız" : "Clear failed",
+        description: err instanceof ApiError ? err.detail : "Unable to clear workspace.",
+        variant: "error",
+      });
+    } finally {
+      setClearingWorkspace(false);
+    }
+  };
 
   const handleSmartFilesSelected = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
@@ -90,6 +127,7 @@ export default function DataImportsPage() {
     setSmartRunning(true);
     setErrorMsg(null);
     let successCount = 0;
+    let clearedForThisBatch = false;
 
     for (let i = 0; i < smartFiles.length; i++) {
       const f = smartFiles[i];
@@ -104,6 +142,10 @@ export default function DataImportsPage() {
         if (!isXes) {
           form.append("allow_duplicate_file", "true");
         }
+        // Clear old data atomically on the first valid file of this upload batch only
+        if (clearBeforeImport && !clearedForThisBatch) {
+          form.append("clear_before_import", "true");
+        }
         form.append("file", f);
 
         const endpoint = isXes ? "/api/v1/imports/import-xes" : "/api/v1/imports/smart-import";
@@ -112,6 +154,9 @@ export default function DataImportsPage() {
           body: form,
         });
         successCount++;
+        if (clearBeforeImport) {
+          clearedForThisBatch = true;
+        }
         setSmartResults((prev) =>
           prev.map((item, idx) =>
             idx === i
@@ -136,8 +181,10 @@ export default function DataImportsPage() {
 
     setSmartRunning(false);
     pushToast({
-      title: "Smart Auto-Import finished",
-      description: `${successCount} of ${smartFiles.length} file(s) automatically detected and imported.`,
+      title: isTr ? "Akıllı Yükleme tamamlandı" : "Smart Auto-Import finished",
+      description: isTr
+        ? `${smartFiles.length} dosyadan ${successCount} tanesi algılanıp aktarıldı.`
+        : `${successCount} of ${smartFiles.length} file(s) automatically detected and imported.`,
       variant: successCount === smartFiles.length ? "success" : "warning",
     });
   };
@@ -267,7 +314,25 @@ export default function DataImportsPage() {
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">{t("imports.subtitle")}</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {hasPermission("imports:confirm") && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="border-rose-200 text-rose-700 hover:bg-rose-50"
+              disabled={clearingWorkspace || smartRunning}
+              onClick={handleClearWorkspace}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {clearingWorkspace
+                ? isTr
+                  ? "Temizleniyor…"
+                  : "Clearing…"
+                : isTr
+                ? "Eski Verileri Temizle"
+                : "Clear Previous Data"}
+            </Button>
+          )}
           <Link href="/imports/history">
             <Button variant="outline" size="sm">
               <History className="h-3.5 w-3.5" />
@@ -344,6 +409,21 @@ export default function DataImportsPage() {
               )}
             </Button>
           </div>
+
+          <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white/90 px-3 py-2 text-xs text-slate-700 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={clearBeforeImport}
+              onChange={(e) => setClearBeforeImport(e.target.checked)}
+              disabled={smartRunning}
+              className="h-3.5 w-3.5 rounded border-slate-300 text-[#0B192C] focus:ring-[#0B192C]"
+            />
+            <span className="font-medium text-slate-800">
+              {isTr
+                ? "Yeni yükleme öncesi eski verileri temizle (Sadece yeni yüklenen dosyaların verilerini gör)"
+                : "Clear previous data before uploading (Show only this upload's dataset)"}
+            </span>
+          </label>
 
           {smartResults.length > 0 && (
             <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">

@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.deps import AuthContext, get_client_ip, require_permission
 from app.models.imports import ImportBatch, ImportColumnMapping, ImportFile, SourceRecord
 from app.services.audit_service import log_audit_event
+from app.services.demo_service import clear_organization_audit_data
 from app.services.import_catalog import IMPORT_CATEGORIES, SUPPORTED_CURRENCIES, generate_template_csv
 from app.services.import_service import (
     confirm_and_import_batch,
@@ -149,11 +150,39 @@ async def upload_import_file(
     return res
 
 
+@router.post("/clear-workspace")
+def clear_workspace_data(
+    request: Request,
+    include_demo: bool = Query(True),
+    ctx: AuthContext = Depends(require_permission("imports:confirm")),
+    db: Session = Depends(get_db),
+):
+    """Wipe previously uploaded SAP datasets, findings, and analysis runs for this organization."""
+    deleted = clear_organization_audit_data(
+        db,
+        organization_id=ctx.organization_id,
+        include_demo=include_demo,
+    )
+    log_audit_event(
+        db,
+        organization_id=ctx.organization_id,
+        user_id=ctx.user_id,
+        action="IMPORT_WORKSPACE_CLEARED",
+        resource_type="organization",
+        resource_id=str(ctx.organization_id),
+        ip_address=get_client_ip(request),
+        metadata={"include_demo": include_demo, "deleted_records": deleted},
+    )
+    db.commit()
+    return {"status": "cleared", "deleted_records": deleted}
+
+
 @router.post("/smart-import")
 async def smart_auto_import_file(
     request: Request,
     sap_source_system: str = Form("SAP_S4HANA"),
     allow_duplicate_file: bool = Form(True),
+    clear_before_import: bool = Form(False),
     file: UploadFile = File(...),
     ctx: AuthContext = Depends(require_permission("imports:confirm")),
     db: Session = Depends(get_db),
@@ -182,6 +211,16 @@ async def smart_auto_import_file(
 
     detected_category = detect_category_from_headers(headers)
     if not detected_category:
+        upper_headers = {str(h).upper() for h in headers}
+        non_p2p_markers = {"SALESORDERID", "EMPLOYEEID", "PRODCATEGORYID", "ADDRESSID", "SHORT_DESCR"}
+        if upper_headers & non_p2p_markers:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"'{orig_name}' is not a SAP Procure-to-Pay (MM/FI-AP) table (detected Sales/HR/Product columns: {headers[:6]}). "
+                    "MoneyLeak Hunter audits Purchasing & Accounts Payable data (Suppliers, Purchase Orders, Goods Receipts, Invoices, Payments, Returns, Credit Notes)."
+                ),
+            )
         raise HTTPException(
             status_code=400,
             detail=(
@@ -189,6 +228,10 @@ async def smart_auto_import_file(
                 "Please use the 5-Step Manual Wizard to map custom columns."
             ),
         )
+
+    # Clear previous workspace data ONLY after confirming this file is a valid SAP Procure-to-Pay file
+    if clear_before_import:
+        clear_organization_audit_data(db, organization_id=ctx.organization_id, include_demo=True)
 
     await file.seek(0)
     batch, imp_file, suggested = await handle_file_upload(
@@ -241,6 +284,7 @@ async def import_sap_xes_file(
     request: Request,
     sap_source_system: str = Form("SAP_S4HANA"),
     max_po_items: int = Form(2500),
+    clear_before_import: bool = Form(False),
     file: UploadFile = File(...),
     ctx: AuthContext = Depends(require_permission("imports:confirm")),
     db: Session = Depends(get_db),
@@ -280,6 +324,8 @@ async def import_sap_xes_file(
         raise HTTPException(status_code=400, detail="Uploaded XES file is empty.")
 
     try:
+        if clear_before_import:
+            clear_organization_audit_data(db, organization_id=ctx.organization_id, include_demo=True)
         batch, counts = import_xes_event_log(
             db,
             organization_id=ctx.organization_id,

@@ -45,7 +45,7 @@ from app.models.findings import (
     Finding,
     RecoveryCase,
 )
-from app.models.imports import ImportBatch, NormalizedRecord, SourceRecord
+from app.models.imports import ImportBatch, ImportColumnMapping, ImportFile, NormalizedRecord, SourceRecord
 from app.models.master_data import CompanyCode, PaymentTerm, Plant, Supplier
 
 DEMO_COMPANY_CODES = [
@@ -136,6 +136,65 @@ def clear_demo_data(db: Session, organization_id: uuid.UUID) -> None:
             )
         )
     db.flush()
+
+
+def clear_organization_audit_data(
+    db: Session,
+    organization_id: uuid.UUID,
+    include_demo: bool = True,
+) -> int:
+    """
+    Safely wipe all previously uploaded SAP data, findings, recovery cases, and analysis runs
+    for an organization so a new upload starts from a completely clean slate.
+    Preserves users, roles, audit logs, and reusable column mapping templates.
+    """
+    total_deleted = 0
+    for model in (
+        RecoveryCase,
+        EvidenceRecord,
+        Finding,
+        AnalysisRun,
+        CreditNote,
+        ReturnRecord,
+        Payment,
+        AccountingDocument,
+        InvoiceItem,
+        SupplierInvoice,
+        GoodsReceipt,
+        PurchaseOrderItem,
+        PurchaseOrder,
+        NormalizedRecord,
+        SourceRecord,
+    ):
+        stmt = delete(model).where(model.organization_id == organization_id)
+        if not include_demo and hasattr(model, "is_demo"):
+            stmt = stmt.where(model.is_demo.is_(False))
+        res = db.execute(stmt)
+        total_deleted += res.rowcount or 0
+
+    # Delete non-template mappings & files linked to batches being cleared
+    if include_demo:
+        res = db.execute(
+            delete(ImportColumnMapping).where(
+                ImportColumnMapping.organization_id == organization_id,
+                ImportColumnMapping.is_reusable_template.is_(False),
+            )
+        )
+        total_deleted += res.rowcount or 0
+        res = db.execute(
+            delete(ImportFile).where(ImportFile.organization_id == organization_id)
+        )
+        total_deleted += res.rowcount or 0
+
+    for model in (ImportBatch, Supplier, PaymentTerm, Plant, CompanyCode):
+        stmt = delete(model).where(model.organization_id == organization_id)
+        if not include_demo and hasattr(model, "is_demo"):
+            stmt = stmt.where(model.is_demo.is_(False))
+        res = db.execute(stmt)
+        total_deleted += res.rowcount or 0
+
+    db.flush()
+    return total_deleted
 
 
 def seed_demo_dataset(db: Session, organization_id: uuid.UUID, user_id: uuid.UUID) -> dict:
